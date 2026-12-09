@@ -1334,6 +1334,8 @@ function wire() {
   $('fb-send').onclick = openGithubIssue;
   $('fb-mail').onclick = sendFeedback;
   $('fb-save').onclick = saveFeedback;
+  $('fb-token-save').onclick = saveRelayToken;
+  loadRelay();
   $('fb-copy').onclick = async () => { const f = feedbackText(); const ok = await copyText('【' + (f.title || 'Tela 反馈') + '】\n\n' + f.text); toast(ok ? '已复制，可直接粘贴给作者' : '复制失败', !ok); };
   $('fb-modal').onclick = (ev) => { if (ev.target === $('fb-modal')) closeFeedback(); };
   if ($('btn-self-check')) $('btn-self-check').classList.toggle('hidden', false);
@@ -1507,11 +1509,45 @@ async function copyText(t) {
   }
 }
 
+let RELAY = { configured: false, repo: '' };
+
+async function loadRelay() {
+  try { RELAY = await (await fetch('/api/relay')).json(); } catch (_) {}
+  const st = $('fb-relay-status');
+  if (st) st.textContent = RELAY.configured
+    ? '通道已配置（' + RELAY.repo + '），用户的反馈会直接变成该仓库的 Issue。'
+    : '通道未配置：用户点「发送给作者」只会打开邮箱。填一个 fine-grained token（Issues 读写）并保存即可。';
+  return RELAY;
+}
+
+async function saveRelayToken() {
+  const token = ($('fb-token') || {}).value || '';
+  if (!token.trim()) { toast('先粘贴 token', true); return; }
+  try {
+    const r = await api('/api/relay', { method: 'POST', body: { token: token.trim() } });
+    if (r && r.ok) {
+      $('fb-token').value = '';
+      await loadRelay();
+      toast('反馈通道已保存');
+    } else toast((r && r.error) || '保存失败', true);
+  } catch (e) { toast(e.message, true); }
+}
+
 async function sendFeedback() {
   const { title, body, diag } = feedbackBody();
   if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
-  const mail = feedbackContact();
   const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
+  try {
+    const r = await api('/api/feedback', { method: 'POST', body: { title, text } });
+    if (r && r.issue && r.issue.number) {
+      toast('已提交给作者：#' + r.issue.number);
+      $('fb-hint').textContent = '已提交到 ' + r.issue.repo + ' 的第 ' + r.issue.number + ' 号 issue，可以关掉这个窗口了。';
+      return;
+    }
+    if (r && r.relayError) toast(r.relayMissing ? '通道未配置，改用邮箱' : r.relayError, true);
+  } catch (e) { toast(e.message, true); }
+
+  const mail = feedbackContact();
   const copied = await copyText('【' + title + '】\n\n' + text);
   if (!mail) {
     toast(copied ? '内容已复制，粘贴发给作者即可' : '没能写入剪贴板，请手动全选复制', !copied);
@@ -1520,11 +1556,9 @@ async function sendFeedback() {
   const subject = 'Tela 反馈：' + title;
   const max = 1500;
   const bodyTrim = text.length > max ? text.slice(0, max) + '\n…（完整内容已复制到剪贴板）' : text;
-  const url = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(subject) +
-              '&body=' + encodeURIComponent(bodyTrim);
-  window.location.href = url;
+  window.location.href = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(subject) +
+    '&body=' + encodeURIComponent(bodyTrim);
   toast(copied ? '已打开邮箱；没弹出的话内容已在剪贴板，粘贴到微信发给作者即可' : '已尝试打开邮箱客户端');
-  closeFeedback();
 }
 
 async function saveFeedback() {

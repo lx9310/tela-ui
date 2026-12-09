@@ -415,6 +415,14 @@
         <span>自动附带的诊断信息（可直接编辑）</span>
         <textarea id="fb-diag" rows="6" spellcheck="false"></textarea>
       </label>
+      <details class="relay-setup" id="fb-setup">
+        <summary>反馈通道设置（作者填写一次即可）</summary>
+        <div class="relay-row">
+          <input id="fb-token" type="password" placeholder="GitHub fine-grained token（Issues: Read and write）">
+          <button class="btn mini" id="fb-token-save">保存</button>
+        </div>
+        <div class="fb-hint" id="fb-relay-status"></div>
+      </details>
       <div class="fb-hint" id="fb-hint"></div>
     </div>
     <div class="modal-foot">

@@ -31,6 +31,62 @@ function saveConfig() {
   } catch (e) { console.error('[config] save failed: ' + e.message); }
 }
 
+// ---------------------------------------------------------------- feedback relay
+// Friends without a GitHub account still land in the repo's Issues: this machine
+// holds a fine-grained token (Issues: write, that repo only) and posts for them.
+// The token never ships inside app/ (the repo is public) - it is injected into
+// the portable folder at packaging time from runtime\relay.json.
+const RELAY_CANDIDATES = [path.join(APP_DIR, 'relay.json'), path.join(DATA_DIR, 'relay.json'), path.join(APP_DIR, '..', 'runtime', 'relay.json')];
+
+function readRelay() {
+  for (const f of RELAY_CANDIDATES) {
+    try {
+      if (!fs.existsSync(f)) continue;
+      const j = readJson(f) || {};
+      if (j.token && j.repo) return { token: String(j.token), repo: String(j.repo), file: f };
+    } catch (_) {}
+  }
+  const tok = CONFIG.feedbackToken || '';
+  const repo = CONFIG.updateRepo || readSelf().repo || '';
+  if (tok && repo) return { token: String(tok), repo, file: CONFIG_FILE };
+  return null;
+}
+
+function saveRelay(token, repo) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const body = JSON.stringify({ token: String(token || '').trim(), repo: String(repo || '').trim() }, null, 2);
+  fs.writeFileSync(path.join(DATA_DIR, 'relay.json'), body, 'utf8');
+  return path.join(DATA_DIR, 'relay.json');
+}
+
+const RELAY_SENT = [];
+
+async function postIssue(title, body) {
+  const relay = readRelay();
+  if (!relay) { const e = new Error('反馈通道还没配置（缺 token）'); e.status = 409; throw e; }
+  const now = Date.now();
+  while (RELAY_SENT.length && now - RELAY_SENT[0] > 3600 * 1000) RELAY_SENT.shift();
+  if (RELAY_SENT.length >= 8) { const e = new Error('这台机器一小时内提交太多，稍后再试'); e.status = 429; throw e; }
+  const r = await fetch('https://api.github.com/repos/' + relay.repo + '/issues', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + relay.token,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'tela-ui',
+    },
+    body: JSON.stringify({ title: String(title).slice(0, 200), body: String(body).slice(0, 20000), labels: ['feedback'] }),
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    let msg = '提交失败 (' + r.status + ')';
+    try { const j = JSON.parse(txt); if (j && j.message) msg = '提交失败：' + j.message; } catch (_) {}
+    const e = new Error(msg); e.status = 502; throw e;
+  }
+  const j = JSON.parse(txt);
+  RELAY_SENT.push(now);
+  return { ok: true, number: j.number, url: j.html_url, via: 'relay', repo: relay.repo };
+}
 const isDir = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch (_) { return false; } };
 const isFile = (p) => { try { return !!p && fs.statSync(p).isFile(); } catch (_) { return false; } };
 
@@ -1357,8 +1413,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/feedback' && req.method === 'POST') {
-      // Drop a Markdown copy of the report on disk. Users without a GitHub
-      // account can then send the file (or its text) any way they like.
+      // Preferred: post straight into the repo's Issues with the relay token, so
+      // the reporter needs no account at all. Always keep a local Markdown copy,
+      // which is also the fallback when no relay is configured.
       const body = await readJsonBody(req, 512 * 1024);
       const title = String(body.title || 'feedback').slice(0, 120);
       const text = String(body.text || '');
@@ -1367,7 +1424,25 @@ const server = http.createServer(async (req, res) => {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
       const file = path.join(dir, 'feedback-' + stamp + '.md');
       fs.writeFileSync(file, '# ' + title + '\n\n' + text + '\n', 'utf8');
-      return json(res, 200, { ok: true, path: file, dir });
+      try {
+        const sent = await postIssue(title, text);
+        return json(res, 200, { ok: true, path: file, dir, issue: sent });
+      } catch (e) {
+        return json(res, 200, { ok: true, path: file, dir, relayError: e.message, relayMissing: !readRelay() });
+      }
+    }
+
+    if (p === '/api/relay') {
+      if (req.method === 'GET') {
+        const relay = readRelay();
+        return json(res, 200, { configured: !!relay, repo: relay ? relay.repo : (CONFIG.updateRepo || '') });
+      }
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const repo = String(body.repo || CONFIG.updateRepo || readSelf().repo || '');
+        const file = saveRelay(body.token || '', repo);
+        return json(res, 200, { ok: true, configured: !!readRelay(), file });
+      }
     }
 
     if (p === '/api/upload' && req.method === 'POST') {

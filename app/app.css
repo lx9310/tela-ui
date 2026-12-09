@@ -997,3 +997,7 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .grid4.tight #seed{width:100%;text-align:center}.grid4.tight .field{justify-content:flex-end}
 .grid4.tight label{white-space:nowrap}
 .grid4.tight #secHint{display:none}
+.relay-setup{border:1px dashed var(--line-strong);border-radius:10px;padding:9px 11px;background:#fbfbff}
+.relay-setup summary{cursor:pointer;font-size:12px;color:var(--dim)}
+.relay-row{display:flex;gap:8px;margin-top:8px}
+.relay-row input{flex:1;border:1px solid var(--line-strong);border-radius:9px;padding:7px 10px;font-size:12px}

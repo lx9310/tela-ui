@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.5",
+    "version":  "1.2.6",
     "released":  "2026-12-09",
     "notes":  [
-                  "反馈不需要 GitHub 账号：可直接用邮箱发给作者，内容自动复制到剪贴板",
-                  "反馈可一键存成 Markdown 文件（runtime feedback 目录）",
-                  "配置 contact 字段即可换成你自己的邮箱地址"
+                  "反馈可直接进仓库 Issues：内置通道令牌，用户无需任何账号",
+                  "通道未配置时自动回退到邮箱/剪贴板/存文件三条路径",
+                  "通道令牌只放在本机 runtime 目录，发布时由打包脚本注入，不进公开仓库"
               ],
-    "generatedAt":  "2026-12-09 23:04:16",
+    "generatedAt":  "2026-12-09 23:07:54",
     "files":  {
-                  "app.js":  "bc5812c99664e4c4ef9818139c13d75b48b4b2aeb4ba688d2cfd516b7c75b7cd",
-                  "server.js":  "0810644fdabc94ac76a8a002f09cb259f5e0f691912f4651a929b1471c6cb2b4",
-                  "index.html":  "ca4ae17192607aa199aa95e65b4fbb694a8661f49647e451762344c77865c417",
-                  "app.css":  "fd0fee9eb183bb39d524dda89221c310489063055e3b21b0f6305716b5fa284c"
+                  "app.js":  "1449b1289a52feb0c0bb5801d3c981785eaeefa0a6d4a2b40cd7eb99c4d3ca12",
+                  "server.js":  "bfe9a53a5c384a3c15d2c8182762da3f82ad1f338086b0e6c5b74a33f24bcb82",
+                  "index.html":  "45809f3dc0354342848a652863f9496682a4e827dbf2230cdf00ab9473eec560",
+                  "app.css":  "f5e12cdcad60ad022d92be71f404e18654ca142fa65ddb513e4687cecf1394e0"
               }
 }
