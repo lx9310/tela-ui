@@ -171,6 +171,8 @@ function applyModes(modes) {
 }
 
 function applySelfUpdate(su) {
+  const uv = document.getElementById('ui-ver');
+  if (uv && su && su.version) uv.textContent = 'UI ' + su.version;
   S.self = su;
   const el = $('self-version');
   const note = $('self-note');

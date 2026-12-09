@@ -829,3 +829,13 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
   pointer-events: none;
 }
 .perf-card:hover::after { transform: translateX(120%); }
+/* --- ui build chip --- */
+.brand { display: flex; align-items: center; gap: 9px; }
+.ui-ver {
+  font: 500 10px/1 var(--mono);
+  letter-spacing: .06em; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 7px; background: rgba(255,255,255,.55);
+  position: relative; top: 1px;
+}
+.ui-ver:empty { display: none; }
