@@ -397,6 +397,10 @@ const TURBO_LORAS = {
 };
 
 function turboKeyFor(mode) {
+  const ck = ($('checkpoint') && $('checkpoint').value) || '';
+  if (/image/i.test(ck)) return null;
+  if (/ref2va|ref2v|r2v/i.test(ck)) return 'ref';
+  if (/fl2va|fl2v/i.test(ck)) return 'fl2v';
   if (/^(t2v|i2v)$/.test(mode)) return 'fl2v';
   if (/^(ref2va|refv2v|r2i)$/.test(mode)) return 'ref';
   return null;
@@ -416,12 +420,26 @@ function findTurboLora(mode) {
 // Called after the catalogue arrives and whenever the mode changes.
 function ensureTurboLora() {
   const key = turboKeyFor(S.mode);
-  if (!key) { renderLoraWarn(); return; }
+  if (!key) {
+    // still-image checkpoints have no use for a step-distilling video LoRA
+    const one = S.loras.length === 1 ? S.loras[0] : null;
+    if (!S.loraTouched && one && DISTILLED.test(String(one.name || ''))) {
+      S.loras = [];
+      S.loraAuto = null;
+      renderLoraChips();
+    }
+    renderLoraWarn();
+    return;
+  }
   const want = findTurboLora(S.mode);
   if (!want) { renderLoraWarn(); return; }
-  const empty = S.loras.length === 0;
-  const ours = S.loras.length === 1 && S.loraAuto && S.loras[0].name === S.loraAuto;
-  if (!S.loraTouched && (empty || ours) && (!ours || S.loras[0].name !== want)) {
+  const single = S.loras.length === 1 ? S.loras[0] : null;
+  const onlyTurbo = !!single && DISTILLED.test(String(single.name || ''));
+  const stale = !!single && single.name !== want;
+  // Switch whenever the attached set is empty, or the only thing attached is a
+  // distilled LoRA for the *other* family. Anything the user added by hand is
+  // left alone (S.loraTouched).
+  if (!S.loraTouched && (!single || (onlyTurbo && stale))) {
     S.loras = [{ name: want, strength: 1, how: 'branch' }];
     S.loraAuto = want;
     renderLoraChips();
@@ -1453,8 +1471,8 @@ function wire() {
   // sampler / audio: follow the recommendation until the user takes over
   $('sampler').onchange = () => { S.samplerTouched = true; syncSampler(); updateCmdPreview(); };
   $('audio').onchange = () => { S.audioTouched = true; syncAudio(); updateCmdPreview(); };
-  $('checkpoint').onchange = () => { syncSampler(); syncAudio(); updateCmdPreview(); };
-  $('steps').oninput = () => { syncSampler(); updateCmdPreview(); };
+  $('checkpoint').onchange = () => { ensureTurboLora(); syncSampler(); syncAudio(); updateCmdPreview(); };
+  $('steps').oninput = () => { syncSampler(); renderLoraWarn(); updateCmdPreview(); };
   // lora
   $('btn-lora-add').onclick = () => {
     const name = $('loraPick').value;

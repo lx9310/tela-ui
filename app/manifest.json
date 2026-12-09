@@ -1,15 +1,14 @@
 {
-    "version":  "1.2.24",
+    "version":  "1.2.25",
     "released":  "2026-12-10",
     "notes":  [
-                  "LoRA 区默认自动挂上本模式对应的 8 步加速 LoRA（参考类 v1.1_768p，文生/图生 v1.0_768p）",
-                  "切换模式会自动换成对应 LoRA；一旦你手动改过就不再插手",
-                  "找不到加速 LoRA、或 8 步以内没挂蒸馏 LoRA 时，LoRA 下方会红字提醒",
-                  "挂了 8 步 LoRA 却在跑十几步也会提示，避免白烧算力"
+                  "LoRA 跟着权重走：切到参考类权重自动换 ref2v v1.1，切回 fl2va 自动换回 fl2v",
+                  "即使不切模式、只改「DIT 权重」下拉，也会同步换 LoRA",
+                  "选静帧权重时自动摘掉视频用的加速 LoRA，避免无意义报错"
               ],
-    "generatedAt":  "2026-12-10 00:44:06",
+    "generatedAt":  "2026-12-10 00:47:46",
     "files":  {
-                  "app.js":  "3bda5986e33c186284bf965db079e816664df3902a8f02ee42965b0a178cdaff",
+                  "app.js":  "fd02b3ac123f147c9e86371e90eacade6a8ff5aeb281e492f4a8a7fb900eaa90",
                   "server.js":  "0000dd89cc4cada1e89cc124098309b4520efe930b2f29cb38d552bec2dedc33",
                   "index.html":  "d93c31dd25421dd1f216a07ce6b959ca0896aae456c22026b56f44551e94a41c",
                   "app.css":  "88ec90ca041d90fa5acf6a3293175f87e2e0c546c7ae405688b4bec0dea34714"
