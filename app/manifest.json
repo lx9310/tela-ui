@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.17",
-    "released":  "2026-12-09",
+    "version":  "1.2.18",
+    "released":  "2026-12-10",
     "notes":  [
-                  "更新检查加 8–15 秒超时，网络不通时不再卡住",
-                  "连不上时给出中文原因（逐镜像列出 HTTP 状态/超时/连接重置），不再只显示 fetch failed",
-                  "新增 gh-proxy / ghfast 两个备用镜像，国内网络更容易连通",
-                  "更新日志不再重复堆叠：同一版本只显示一次"
+                  "模型目录支持多选：勾几个就把几个合并成一个视图",
+                  "扫描结果会把已知目录（含安装目录旁的 models）一并列出，不再漏掉",
+                  "修复合并后权重列表为空：改为按槽位链接到权重最多的目录",
+                  "扫描结果不再把合并视图本身列为候选"
               ],
-    "generatedAt":  "2026-12-09 23:55:45",
+    "generatedAt":  "2026-12-10 00:01:39",
     "files":  {
-                  "app.js":  "e7a9df0105368b57bbc9822f30476c524a8e0b7cf8fdefce54a477b2ae244d10",
-                  "server.js":  "879408f05d9b3e5ee91a6a2d9705b1d7a2c804a3fa981567ec7c4634c0c65585",
+                  "app.js":  "8944ebf9ca48ef1cf049337ee0f7c0d5150f6230defe4dda1c2b9daa4f39744c",
+                  "server.js":  "45dd683fae7d32eebec8876645d132a320ae5cc481ef3e625c11c23c8a08025e",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
                   "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
               }

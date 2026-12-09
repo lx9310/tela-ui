@@ -1540,36 +1540,47 @@ async function runScan() {
   try { r = await api('/api/scan', { method: 'POST', body: {} }); } catch (e) { r = { error: e.message }; }
   if (!r || r.error) { body.innerHTML = '<div class="scan-empty">扫描失败：' + esc((r && r.error) || '未知错误') + '</div>'; return; }
   const rows = [];
+  // Engine: one only (it is a single executable). Models: several, because
+  // weights are commonly split between a ComfyUI install and a shared folder.
   const row = (kind, p, checked) => {
     const id = 'sc-' + rows.length;
     rows.push({ kind, path: p, id });
+    const type = kind === 'engine' ? 'radio' : 'checkbox';
+    const name = kind === 'engine' ? ' name="sc-engine"' : '';
     return '<label class="scan-row' + (checked ? ' on' : '') + '">'
-      + '<input type="radio" name="sc-' + kind + '" id="' + id + '"' + (checked ? ' checked' : '') + '>'
+      + '<input type="' + type + '"' + name + ' id="' + id + '"' + (checked ? ' checked' : '') + '>'
       + '<span class="scan-kind">' + (kind === 'engine' ? '引擎' : '模型') + '</span>'
       + '<span class="scan-path">' + esc(p) + '</span></label>';
   };
   let html = '';
   if (r.engine && r.engine.length) {
-    html += '<div class="scan-h">找到 ' + r.engine.length + ' 个 tela 引擎目录</div>';
+    html += '<div class="scan-h">找到 ' + r.engine.length + ' 个 tela 引擎目录（单选）</div>';
     r.engine.forEach((p, i) => { html += row('engine', p, i === 0); });
   } else html += '<div class="scan-h">没找到 tela 引擎目录</div>';
   if (r.models && r.models.length) {
-    html += '<div class="scan-h">找到 ' + r.models.length + ' 个模型目录</div>';
+    html += '<div class="scan-h">找到 ' + r.models.length + ' 个模型目录（可多选，会合并成一个视图）</div>';
     r.models.forEach((p, i) => { html += row('models', p, i === 0); });
   } else html += '<div class="scan-h">没找到模型目录（可在「模型」页指定）</div>';
   html += '<div class="scan-actions"><button class="btn primary" id="scan-apply">使用选中的路径</button></div>';
   body.innerHTML = html;
   $('scan-apply').onclick = async () => {
-    const pick = (kind) => { const el = rows.filter((x) => x.kind === kind).map((x) => $(x.id)).find((e) => e && e.checked); return el ? rows.find((x) => x.id === el.id).path : ''; };
+    const pick = (kind) => {
+      const el = rows.filter((x) => x.kind === kind).map((x) => $(x.id)).find((e) => e && e.checked);
+      return el ? rows.find((x) => x.id === el.id).path : '';
+    };
+    const picked = (kind) => rows.filter((x) => x.kind === kind)
+      .map((x) => ({ p: x.path, el: $(x.id) })).filter((x) => x.el && x.el.checked).map((x) => x.p);
     const body2 = {};
-    const eng = pick('engine'); const mod = pick('models');
+    const eng = pick('engine');
+    const mods = picked('models');
     if (eng) body2.telaRoot = eng;
-    if (mod) body2.models = mod;
-    if (!eng && !mod) return toast('先选一个路径', true);
+    if (mods.length === 1) body2.models = mods[0];
+    else if (mods.length > 1) body2.models = mods;
+    if (!eng && !mods.length) return toast('先选一个路径', true);
     const res = await api('/api/config', { method: 'POST', body: body2 });
     if (res.error) return toast(res.error, true);
     modal.classList.add('hidden');
-    toast('已切换，正在重新加载');
+    toast(mods.length > 1 ? '已合并 ' + mods.length + ' 个模型目录，正在重新加载' : '已切换，正在重新加载');
     loadState();
   };
 }

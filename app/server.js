@@ -298,8 +298,9 @@ function bindFlatModels(src, force) {
 
 function probeModelDirs(root) {
   const home = process.env.USERPROFILE || os.homedir();
+  const picked = Array.isArray(CONFIG.models) ? CONFIG.models : (CONFIG.models ? [CONFIG.models] : []);
   const seeds = [
-    CONFIG.models,
+    ...picked,
     process.env.TELA_MODELS,
     root && path.join(root, 'runtime', 'models'),
     root && path.join(root, 'models'),
@@ -339,33 +340,33 @@ let ALIAS_DIR = '';
 // Several installs of ComfyUI (a Shared tree plus one under Installs) each hold
 // part of the weights. Build one folder whose slots link every source entry, so
 // the engine sees all of them at once without copying gigabytes around.
+// Several model folders (a ComfyUI install plus its shared folder is the common
+// case) are combined into one view by junctioning each slot to the folder that
+// holds the most weights. Per-file links cannot work here: a hard link needs the
+// same volume and a junction only works for directories, so "link every file"
+// silently produced empty folders.
 function mergeModelRoots(roots) {
   const target = path.join(DATA_DIR, 'modelroot');
   const slots = ['diffusion_models', 'text_encoders', 'vae', 'loras', 'refmods'];
-  try { ensureDir(target); } catch (_) { return target; }
-  const link = (from, to) => {
-    if (fs.existsSync(to)) return;
-    try { fs.symlinkSync(from, to, 'junction'); } catch (_) {
-      try { fs.linkSync(from, to); } catch (_) {}
-      // directories cannot be hard-linked; fall back to nothing rather than copy
-    }
+  try { fs.mkdirSync(target, { recursive: true }); } catch (_) { return target; }
+  const weights = (dir) => {
+    try { return fs.readdirSync(dir).filter((n) => /\.safetensors$/i.test(n)).length; } catch (_) { return -1; }
   };
   for (const slot of slots) {
-    const destDir = path.join(target, slot);
-    const srcs = [];
+    let best = '';
+    let bestN = 0;
     for (const r of roots) {
-      const direct = path.join(r, slot);
-      if (isDir(direct)) srcs.push(direct);
-      const nested = path.join(direct, 'tela');
-      if (slot === 'diffusion_models' && isDir(nested)) srcs.push(nested);
+      const cands = [path.join(r, slot)];
+      if (slot === 'diffusion_models') cands.push(path.join(r, slot, 'tela'));
+      for (const c of cands) {
+        const n = weights(c);
+        if (n > bestN) { bestN = n; best = c; }
+      }
     }
-    if (!srcs.length) continue;
-    try { ensureDir(destDir); } catch (_) { continue; }
-    for (const src of srcs) {
-      let names = [];
-      try { names = fs.readdirSync(src); } catch (_) { continue; }
-      for (const name of names) link(path.join(src, name), path.join(destDir, name));
-    }
+    if (!best) continue;
+    const dest = path.join(target, slot);
+    if (fs.existsSync(dest)) continue;
+    try { fs.symlinkSync(best, dest, 'junction'); } catch (_) {}
   }
   return target;
 }
@@ -400,7 +401,10 @@ function resolveEnv() {
   // over a flat download folder, then ComfyUI's models directory.
   // explicit config, then an explicit env var, then a normal tela layout
   const candidates = probeModelDirs(root);
-  const explicit = CONFIG.models || process.env.TELA_MODELS || '';
+  const picked = (Array.isArray(CONFIG.models) ? CONFIG.models : []).filter((d) => isDir(d));
+  const explicit = picked.length > 1
+    ? (() => { try { return mergeModelRoots(picked); } catch (_) { return picked[0]; } })()
+    : (picked[0] || CONFIG.models || process.env.TELA_MODELS || '');
   let models = explicit || (root && path.join(root, 'runtime', 'models')) || '';
   if (explicit && !looksLikeModelRoot(explicit)) {
     // Someone pointed us at a plain download folder: sort it into slots by name
@@ -1021,8 +1025,12 @@ function listDir(dir, extRe, base) {
   const out = [];
   try {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!e.isFile() || !extRe.test(e.name)) continue;
-      const st = fs.statSync(path.join(dir, e.name));
+      const full = path.join(dir, e.name);
+      // A merged model root links each weight in with a junction, so entries
+      // arrive as links: follow them before deciding what they are.
+      let st = null;
+      try { st = fs.statSync(full); } catch (_) { continue; }
+      if (!st.isFile() || !extRe.test(e.name)) continue;
       out.push({ name: e.name, rel: base + '/' + e.name, size: st.size, mtimeMs: st.mtimeMs });
     }
   } catch (_) { /* missing dir */ }
@@ -1576,6 +1584,20 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/config' && req.method === 'POST') {
       const body = await readJsonBody(req);
+      // `models` may be one folder or several: people keep weights split across
+      // a ComfyUI install and its shared folder, so accept a list and merge it.
+      if (Array.isArray(body.models)) {
+        const dirs = [];
+        for (const raw of body.models) {
+          const v = typeof raw === 'string' ? raw.trim() : '';
+          if (!v) continue;
+          if (!isDir(v)) return json(res, 400, { error: '路径不存在：' + v });
+          if (!dirs.includes(v)) dirs.push(v);
+        }
+        if (dirs.length === 1) CONFIG.models = dirs[0];
+        else if (dirs.length > 1) CONFIG.models = dirs;
+        else delete CONFIG.models;
+      }
       for (const k of ['telaRoot', 'models', 'outputs']) {
         if (typeof body[k] === 'string' && body[k].trim()) {
           let val = body[k].trim();
@@ -1600,7 +1622,18 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/scan' && req.method === 'POST') {
       const found = scanDiskFor();
-      return json(res, 200, { ok: true, ...found });
+      // Fold in the directories we already know about: a deep scan can miss a
+      // model folder that is nested beside the engine, and the user still wants
+      // to tick it.
+      const seen = new Set(found.models || []);
+      const extra = probeModelDirs(ENV.root || '').concat(ENV.models ? [ENV.models] : []);
+      const selfDir = path.join(DATA_DIR, 'modelroot');
+      for (const d of extra) {
+        // Never offer our own merged view: picking it would nest it into itself.
+        if (d && isDir(d) && path.resolve(d) !== path.resolve(selfDir)) seen.add(d);
+      }
+      const models = [...seen].slice(0, 12);
+      return json(res, 200, { ok: true, engine: found.engine || [], models });
     }
     if (p === '/api/discover' && req.method === 'POST') {
       delete CONFIG.telaRoot;
