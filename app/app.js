@@ -1502,14 +1502,20 @@ function wire() {
     if (S.mode === 'still' || S.mode === 'r2i') { toast('静帧模式不用加速 LoRA，已经在 20 步'); return; }
     S.loraTouched = true;
     const list = S.models ? S.models.loras : [];
-    const want = /ref2va|refv2v|r2i/.test(S.mode) ? /ref2v_turbo_8step_v1\.1|ref2v_turbo_8step_v1\.0|ref2v_turbo_4step/i
-      : /fl2v_turbo_8step_v1\.0_768p|fl2v_turbo_8step_v1\.0/i;
-    const hit = list.find((x) => want.test(x.name)) || list.find((x) => /turbo/i.test(x.name) && /minimax|h3/i.test(x.name));
+    // Preference order matters: one alternation matched by list.find() picks
+    // whatever sorts first alphabetically, which is the 4-step file.
+    const prefer = /ref2va|refv2v|r2i/.test(S.mode)
+      ? [/ref2v_turbo_8step_v1\.1/i, /ref2v_turbo_8step_v1\.0/i, /ref2v_turbo_4step/i]
+      : [/fl2v_turbo_8step_v1\.1/i, /fl2v_turbo_8step_v1\.0_768p/i, /fl2v_turbo_8step_v1\.0/i, /fl2v_turbo_4step/i];
+    let hit = null;
+    for (const re of prefer) { hit = list.find((x) => re.test(x.name)); if (hit) break; }
+    if (!hit) hit = list.find((x) => /turbo/i.test(x.name) && /minimax|h3/i.test(x.name));
     if (!hit) { toast('没找到加速 LoRA', true); return; }
+    const stepsFor = /4step/i.test(hit.name) ? 4 : 8;
     S.loras = [{ name: hit.name, strength: 1, how: 'branch' }];
-    $('steps').value = 8;
+    $('steps').value = stepsFor;
     renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
-    toast('已载入 ' + hit.name.replace(/\.safetensors$/i, ''));
+    toast('已载入 ' + hit.name.replace(/\.safetensors$/i, '') + ' · ' + stepsFor + ' 步');
   };
   // refs
   $('fileInput').onchange = async (ev) => {
