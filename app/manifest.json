@@ -1,16 +1,15 @@
 {
-    "version":  "1.2.18",
+    "version":  "1.2.19",
     "released":  "2026-12-10",
     "notes":  [
-                  "模型目录支持多选：勾几个就把几个合并成一个视图",
-                  "扫描结果会把已知目录（含安装目录旁的 models）一并列出，不再漏掉",
-                  "修复合并后权重列表为空：改为按槽位链接到权重最多的目录",
-                  "扫描结果不再把合并视图本身列为候选"
+                  "合并模型目录时优先取 diffusion_models\\tela：只用 tela 格式的 INT4 权重",
+                  "不再把 ComfyUI 导出的 pruned/hyperflow 变体塞进权重下拉，避免 no tensor 报错",
+                  "权重列表新增格式标记（tela 格式 / ComfyUI 格式）供排查"
               ],
-    "generatedAt":  "2026-12-10 00:01:39",
+    "generatedAt":  "2026-12-10 00:06:09",
     "files":  {
                   "app.js":  "8944ebf9ca48ef1cf049337ee0f7c0d5150f6230defe4dda1c2b9daa4f39744c",
-                  "server.js":  "45dd683fae7d32eebec8876645d132a320ae5cc481ef3e625c11c23c8a08025e",
+                  "server.js":  "e3fcdb23c6b6851e2ea7733a1e6370beaa37c41e01e6802fe7c040efdb9d5803",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
                   "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
               }

@@ -1,4 +1,12 @@
 {
+    "1.2.19":  {
+                   "released":  "2026-12-10",
+                   "notes":  [
+                                 "合并模型目录时优先取 diffusion_models\\tela：只用 tela 格式的 INT4 权重",
+                                 "不再把 ComfyUI 导出的 pruned/hyperflow 变体塞进权重下拉，避免 no tensor 报错",
+                                 "权重列表新增格式标记（tela 格式 / ComfyUI 格式）供排查"
+                             ]
+               },
     "1.2.18":  {
                    "released":  "2026-12-10",
                    "notes":  [

@@ -349,19 +349,28 @@ function mergeModelRoots(roots) {
   const target = path.join(DATA_DIR, 'modelroot');
   const slots = ['diffusion_models', 'text_encoders', 'vae', 'loras', 'refmods'];
   try { fs.mkdirSync(target, { recursive: true }); } catch (_) { return target; }
-  const weights = (dir) => {
-    try { return fs.readdirSync(dir).filter((n) => /\.safetensors$/i.test(n)).length; } catch (_) { return -1; }
+  // Rank candidates by how many tela-loadable checkpoints they hold: a folder of
+  // ComfyUI exports is useless here even if it has more files.
+  const score = (dir) => {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((n) => /\.safetensors$/i.test(n)); } catch (_) { return { tela: -1, all: -1 }; }
+    let tela = 0;
+    for (const n of names) if (checkpointFormat(path.join(dir, n)) === 'tela') tela++;
+    return { tela, all: names.length };
   };
   for (const slot of slots) {
     let best = '';
-    let bestN = 0;
+    let bestScore = null;
     for (const r of roots) {
-      const cands = [path.join(r, slot)];
-      if (slot === 'diffusion_models') cands.push(path.join(r, slot, 'tela'));
-      for (const c of cands) {
-        const n = weights(c);
-        if (n > bestN) { bestN = n; best = c; }
-      }
+      // `diffusion_models\tela` is the folder tela's own weights are published
+      // into. When it exists it *is* the answer: everything else in that tree is
+      // a ComfyUI export (pruned/quantised variants with different block names)
+      // that the engine cannot load.
+      const curated = slot === 'diffusion_models' ? path.join(r, slot, 'tela') : '';
+      if (curated && score(curated).all > 0) { best = curated; break; }
+      const sc = score(path.join(r, slot));
+      if (sc.all <= 0) continue;
+      if (!bestScore) { bestScore = sc; best = path.join(r, slot); }
     }
     if (!best) continue;
     const dest = path.join(target, slot);
@@ -1021,6 +1030,32 @@ function listVersions() {
   return out.map((v) => ({ name: v.name, meta: v.meta, current: v.name.replace(/^v/, '') === cur }));
 }
 
+// tela's loader wants the ComfyUI-style state dict remapped under
+// `model.diffusion_model.`; weights exported for ComfyUI itself carry bare
+// names (video_patch_proj.weight) and fail at load time with a missing tensor.
+// The safetensors header is plain JSON, so a few KB is enough to tell them apart.
+function checkpointFormat(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const len = Buffer.alloc(8);
+    fs.readSync(fd, len, 0, 8, 0);
+    const size = Number(len.readBigUInt64LE(0));
+    if (!size || size > 64 * 1024 * 1024) return 'unknown';
+    const buf = Buffer.alloc(Math.min(size, 512 * 1024));
+    fs.readSync(fd, buf, 0, buf.length, 8);
+    const head = JSON.parse(buf.toString('utf8').replace(/\u0000+$/, '') + '');
+    const keys = Object.keys(head);
+    if (keys.some((k) => k.startsWith('model.diffusion_model.'))) return 'tela';
+    if (keys.some((k) => k === 'video_patch_proj.weight' || k.startsWith('blocks.'))) return 'comfyui';
+    return 'unknown';
+  } catch (_) {
+    return 'unknown';
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
+  }
+}
+
 function listDir(dir, extRe, base) {
   const out = [];
   try {
@@ -1031,7 +1066,7 @@ function listDir(dir, extRe, base) {
       let st = null;
       try { st = fs.statSync(full); } catch (_) { continue; }
       if (!st.isFile() || !extRe.test(e.name)) continue;
-      out.push({ name: e.name, rel: base + '/' + e.name, size: st.size, mtimeMs: st.mtimeMs });
+      out.push({ name: e.name, rel: base + '/' + e.name, size: st.size, mtimeMs: st.mtimeMs, fmt: checkpointFormat(full) });
     }
   } catch (_) { /* missing dir */ }
   return out.sort((a, b) => a.name.localeCompare(b.name));
