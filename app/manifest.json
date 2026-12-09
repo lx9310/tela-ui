@@ -1,16 +1,15 @@
 {
-    "version":  "1.1.9",
+    "version":  "1.2.0",
     "released":  "2026-12-09",
     "notes":  [
-                  "预览区改成大图直出，最高占到 56vh，滚轮缩放才有意义",
-                  "点击预览图直接进大图灯箱，滚轮放大后点击不再误触",
-                  "检查更新时展示更新日志卡片：版本号、日期、逐条改动、NEW 呼吸徽章",
-                  "更新源支持 notes 字段，发布时从 changelog.json 自动取本版说明"
+                  "检查更新新增 raw.githack.com 镜像：刚 push 的版本立刻可见，不用等 CDN 缓存",
+                  "最新版本由所有镜像里版本号最高的一个决定，旧 CDN 不会再把新版本盖回去",
+                  "刚更新完也会显示本版更新日志，方便回看这次改了什么"
               ],
-    "generatedAt":  "2026-12-09 22:41:32",
+    "generatedAt":  "2026-12-09 22:44:13",
     "files":  {
                   "app.js":  "08978592dc03fdad7426c3ab144985c6e5b3a484a481fbe3a53c4dcf2c25c396",
-                  "server.js":  "526fd45d65b99c0f889150dd10ce4bf94fabdf3c64254104b8e3ea8a6e595708",
+                  "server.js":  "e34c4278382c558de3e1891b8565907f4adfb783e00b8c6f50094b2e636885c8",
                   "index.html":  "2a0309b0a861be779d42647b8a8504725dae420bf163f6d2ca981da6cbca9e51",
                   "app.css":  "d7b48e15bb724cd13b44acf2e0de0d616defe08ed696ca35889b42ed466b044a"
               }

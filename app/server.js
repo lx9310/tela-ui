@@ -835,6 +835,7 @@ function updateUrls(me, name) {
   ];
   if (me.branch) {
     list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + me.branch + '/app/' + name);
+    list.push('https://raw.githack.com/' + me.repo + '/' + me.branch + '/app/' + name);
     list.push('https://raw.gitmirror.com/' + me.repo + '/' + me.branch + '/app/' + name);
   }
   return list;
