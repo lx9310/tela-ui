@@ -139,12 +139,14 @@ function applyEnv(env) {
       + '<span class="hint">把这个界面文件夹放进 tela 目录也能自动识别，或手动指定：</span>'
       + '<input id="rootInput" placeholder="C:\\path\\to\\Tela" style="flex:1;min-width:260px">'
       + '<button class="btn" id="btn-root">指定目录</button>'
+      + '<button class="btn" id="btn-scan">自动扫描</button>'
       + '<button class="btn" id="btn-redetect">重新扫描</button>';
     $('btn-root').onclick = async () => {
       const r = await api('/api/config', { method: 'POST', body: { telaRoot: $('rootInput').value.trim() } });
       if (r.error) return toast(r.error);
       toast('已切换 tela 目录'); loadState();
     };
+    $('btn-scan').onclick = runScan;
     $('btn-redetect').onclick = async () => {
       await api('/api/discover', { method: 'POST', body: {} });
       toast('已重新扫描'); loadState();
@@ -156,9 +158,11 @@ function applyEnv(env) {
   parts.push('tela <code>' + esc(env.exe.replace(/\\bin\\tela\.exe$/i, '')) + '</code>');
   parts.push('模型 <code>' + esc(env.models) + '</code>');
   if (!env.hasUpdateScript) parts.push('<span class="warn">未找到 update.ps1（升级功能不可用）</span>');
+  parts.push('<button class="btn mini" id="btn-scan">自动扫描</button>');
   bar.className = 'banner ok';
   bar.innerHTML = parts.join(' <span class="sep">·</span> ');
   bar.classList.remove('hidden');
+  if ($('btn-scan')) $('btn-scan').onclick = runScan;
 }
 
 // A friend may only have downloaded the Ref2VA family; grey out what cannot run.
@@ -1450,6 +1454,54 @@ function startUpdateWatch() {
   }
 }
 
+
+// One bounded sweep for engines and model folders the user forgot the path of.
+async function runScan() {
+  const modal = $('scan-modal');
+  const body = $('scan-body');
+  const note = $('scan-note');
+  if (!modal) return;
+  body.innerHTML = '<div class="scan-empty">正在扫描磁盘，最多 25 秒…</div>';
+  note.textContent = '';
+  modal.classList.remove('hidden');
+  $('scan-close').onclick = () => modal.classList.add('hidden');
+  let r;
+  try { r = await api('/api/scan', { method: 'POST', body: {} }); } catch (e) { r = { error: e.message }; }
+  if (!r || r.error) { body.innerHTML = '<div class="scan-empty">扫描失败：' + esc((r && r.error) || '未知错误') + '</div>'; return; }
+  const rows = [];
+  const row = (kind, p, checked) => {
+    const id = 'sc-' + rows.length;
+    rows.push({ kind, path: p, id });
+    return '<label class="scan-row' + (checked ? ' on' : '') + '">'
+      + '<input type="radio" name="sc-' + kind + '" id="' + id + '"' + (checked ? ' checked' : '') + '>'
+      + '<span class="scan-kind">' + (kind === 'engine' ? '引擎' : '模型') + '</span>'
+      + '<span class="scan-path">' + esc(p) + '</span></label>';
+  };
+  let html = '';
+  if (r.engine && r.engine.length) {
+    html += '<div class="scan-h">找到 ' + r.engine.length + ' 个 tela 引擎目录</div>';
+    r.engine.forEach((p, i) => { html += row('engine', p, i === 0); });
+  } else html += '<div class="scan-h">没找到 tela 引擎目录</div>';
+  if (r.models && r.models.length) {
+    html += '<div class="scan-h">找到 ' + r.models.length + ' 个模型目录</div>';
+    r.models.forEach((p, i) => { html += row('models', p, i === 0); });
+  } else html += '<div class="scan-h">没找到模型目录（可在「模型」页指定）</div>';
+  html += '<div class="scan-actions"><button class="btn primary" id="scan-apply">使用选中的路径</button></div>';
+  body.innerHTML = html;
+  $('scan-apply').onclick = async () => {
+    const pick = (kind) => { const el = rows.filter((x) => x.kind === kind).map((x) => $(x.id)).find((e) => e && e.checked); return el ? rows.find((x) => x.id === el.id).path : ''; };
+    const body2 = {};
+    const eng = pick('engine'); const mod = pick('models');
+    if (eng) body2.telaRoot = eng;
+    if (mod) body2.models = mod;
+    if (!eng && !mod) return toast('先选一个路径', true);
+    const res = await api('/api/config', { method: 'POST', body: body2 });
+    if (res.error) return toast(res.error, true);
+    modal.classList.add('hidden');
+    toast('已切换，正在重新加载');
+    loadState();
+  };
+}
 // ------------------------------------------------------------------ feedback
 // Builds a prefilled GitHub issue: the user's words plus a short snapshot of
 // their environment, so reports are actionable without extra back-and-forth.
@@ -1482,12 +1534,20 @@ function openFeedback() {
   $('fb-diag').value = diagText();
   const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
   $('fb-repo').href = 'https://github.com/' + repo + '/issues';
-  const mail = feedbackContact();
-  $('fb-hint').textContent = RELAY.configured
-    ? '不需要任何账号：点「发送给作者」，反馈会直接变成作者仓库里的 Issue，你什么都不用注册。'
-    : (mail
-      ? '不需要 GitHub 账号。点「发送给作者」会用你的邮箱客户端把内容发到 ' + mail + '；没装邮箱客户端也没关系，内容已经同时复制到剪贴板，直接粘贴到微信/QQ 发给作者即可。'
-      : '不需要 GitHub 账号：点「复制全部」后粘贴到微信/QQ 发给作者，或点「存成文件」把报告保存下来发给作者。');
+  // Author-only plumbing stays out of end users' way: append ?setup=1 to the
+  // page address to reveal the token box and the GitHub-account path.
+  const author = new URLSearchParams(location.search).has('setup');
+  const setup = $('fb-setup');
+  if (setup) setup.classList.toggle('hidden', !author);
+  const repoBtn = $('fb-repo');
+  if (repoBtn) repoBtn.classList.toggle('hidden', !author);
+  const ghBtn = $('fb-send');
+  if (ghBtn) ghBtn.classList.toggle('hidden', !author);
+  const hint = $('fb-hint');
+  if (hint) {
+    hint.textContent = '';
+    hint.classList.add('hidden');
+  }
   modal.classList.remove('hidden');
 }
 

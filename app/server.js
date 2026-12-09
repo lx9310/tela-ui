@@ -142,6 +142,39 @@ function findTelaExe(root) {
   return null;
 }
 
+// One bounded sweep for people whose folders live somewhere unusual (D:\AI\...).
+// Depth-limited, budget-limited, and it skips the places that only waste time.
+function scanDiskFor() {
+  const found = { engine: [], models: [] };
+  const seen = new Set();
+  const skip = /^(\\\.bin|system volume information|windows|program files|program files \(x86\)|programdata|appdata|node_modules|\.git|\.cache|venv|site-packages|temp|tmp|\\.~)/i;
+  const deadline = Date.now() + 25000;
+  let visited = 0;
+  const push = (kind, dir) => { if (!seen.has(kind + dir)) { seen.add(kind + dir); found[kind].push(dir); } };
+  const walk = (dir, depth, maxDepth) => {
+    if (visited > 80000 || Date.now() > deadline) return;
+    let ents;
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    visited++;
+    try {
+      if (isFile(path.join(dir, 'bin', 'tela.exe')) || isFile(path.join(dir, 'runtime', 'current', 'bin', 'tela.exe'))) push('engine', dir);
+    } catch (_) {}
+    try { if (looksLikeModelRoot(dir)) push('models', dir); } catch (_) {}
+    if (depth >= maxDepth) return;
+    for (const e of ents) {
+      if (!e.isDirectory()) continue;
+      if (skip.test(e.name) || e.name.startsWith('$') || e.name.startsWith('.')) continue;
+      walk(path.join(dir, e.name), depth + 1, maxDepth);
+    }
+  };
+  const drives = [];
+  for (const L of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { const r = L + ':\\\\'; if (isDir(r)) drives.push(r); }
+  for (const r of drives) {
+    walk(r, 0, 4);
+  }
+  for (const k of ['engine', 'models']) found[k] = found[k].slice(0, 12);
+  return found;
+}
 // Cheap, bounded probing: only the places people actually unpack tela.
 function probeRoots() {
   const home = process.env.USERPROFILE || os.homedir();
@@ -1432,6 +1465,10 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { env: envSnapshot(), models: modelsSnapshot(), modes: modesSnapshot() });
     }
 
+    if (p === '/api/scan' && req.method === 'POST') {
+      const found = scanDiskFor();
+      return json(res, 200, { ok: true, ...found });
+    }
     if (p === '/api/discover' && req.method === 'POST') {
       delete CONFIG.telaRoot;
       resolveEnv();

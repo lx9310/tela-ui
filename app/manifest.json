@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.11",
+    "version":  "1.2.12",
     "released":  "2026-12-09",
     "notes":  [
-                  "能识别直接解压出来的引擎目录（bin\\\\tela.exe 就在根目录，不再要求 runtime\\\\current 结构）",
-                  "指定 bin 文件夹或 tela.exe 本身也能用，会自动往上找",
-                  "没有 runtime\\\\current 时改由 tela.exe --version 读出引擎版本"
+                  "新增「自动扫描」：一次扫描各盘，自动找到 tela 引擎目录与模型目录，勾选即用",
+                  "支持 release 直装的引擎目录（bin\\tela.exe 在根目录），不再要求 runtime\\current",
+                  "反馈面板隐藏作者专用设置，普通用户只看到「存成文件 / 复制全部 / 发送给作者」"
               ],
-    "generatedAt":  "2026-12-09 23:28:42",
+    "generatedAt":  "2026-12-09 23:33:34",
     "files":  {
-                  "app.js":  "5920c306ed2332e9b7ea42de1447c01dca9f532be759b17c89d406ec03bf8937",
-                  "server.js":  "9192dacb12b5c050e75f2f6c14dd09f584a424b34aefd81b99c9e6cb157d3429",
-                  "index.html":  "52764de6bfaa17b9909c99b0dbe946897a0b1dbdf4d32956bad8ff58d13bf4bd",
-                  "app.css":  "10ca12e16df639277627120dcae1814b43c7bfa127728cc2f59da1da2c1656df"
+                  "app.js":  "b812ba45db63235f972402aa07496c923fa384d8ca88cfa577a865785b81fcd7",
+                  "server.js":  "570de115a2f313467e3209f198be81f54814cbc0744707d9b2fb9b08e2be951b",
+                  "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
+                  "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
               }
 }

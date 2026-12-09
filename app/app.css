@@ -1002,3 +1002,15 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .relay-row{display:flex;gap:8px;margin-top:8px}
 .relay-row input{flex:1;border:1px solid var(--line-strong);border-radius:9px;padding:7px 10px;font-size:12px}.chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);margin:2px 0 4px}
 .chk input{width:14px;height:14px}
+
+/* ------------------------------------------------------------- scan modal */
+.scan-h{font-size:12px;color:var(--dim);margin:8px 0 4px}
+.scan-row{display:block;position:relative;padding:8px 10px 8px 34px;border:1px solid var(--line);
+  border-radius:10px;margin-bottom:6px;cursor:pointer;background:#fff;text-align:left}
+.scan-row.on{border-color:rgba(124,92,255,.55);background:rgba(124,92,255,.06)}
+.scan-row input{position:absolute;left:11px;top:12px;margin:0;width:15px;height:15px;accent-color:#7c5cff}
+.scan-kind{display:block;color:var(--dim);font-size:11.5px;line-height:1.4}
+.scan-path{display:block;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#475569;
+  word-break:break-all;line-height:1.45}
+.scan-empty{padding:18px 4px;color:var(--dim);font-size:13px}
+.scan-actions{display:flex;justify-content:flex-end;margin-top:10px}
