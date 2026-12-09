@@ -1,15 +1,15 @@
 {
-    "version":  "1.2.0",
+    "version":  "1.2.1",
     "released":  "2026-12-09",
     "notes":  [
-                  "检查更新新增 raw.githack.com 镜像：刚 push 的版本立刻可见，不用等 CDN 缓存",
-                  "最新版本由所有镜像里版本号最高的一个决定，旧 CDN 不会再把新版本盖回去",
-                  "刚更新完也会显示本版更新日志，方便回看这次改了什么"
+                  "检查更新改为先取仓库 HEAD 提交，再按提交拉文件，CDN 缓存不再影响即时性",
+                  "多镜像并行取 manifest，取版本最高的一个，旧缓存永远盖不回去",
+                  "单文件下载逐个 SHA-256 校验，校验失败自动换下一个镜像"
               ],
-    "generatedAt":  "2026-12-09 22:44:13",
+    "generatedAt":  "2026-12-09 22:46:26",
     "files":  {
                   "app.js":  "08978592dc03fdad7426c3ab144985c6e5b3a484a481fbe3a53c4dcf2c25c396",
-                  "server.js":  "e34c4278382c558de3e1891b8565907f4adfb783e00b8c6f50094b2e636885c8",
+                  "server.js":  "135d57f8f53d0635a8d4f9fcec1404d46ff0e99a4144e2cf56481f92ccf577a9",
                   "index.html":  "2a0309b0a861be779d42647b8a8504725dae420bf163f6d2ca981da6cbca9e51",
                   "app.css":  "d7b48e15bb724cd13b44acf2e0de0d616defe08ed696ca35889b42ed466b044a"
               }

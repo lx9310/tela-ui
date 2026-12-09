@@ -828,15 +828,34 @@ function updateBase(me) {
 // GitHub's raw CDN caches a path for a few minutes and ignores query strings, so a
 // fresh push can still be served stale. Always try every mirror and accept only the
 // bytes whose SHA-256 matches the manifest: stale mirrors then simply lose the race.
-function updateUrls(me, name) {
+let HEAD_CACHE = { repo: '', branch: '', sha: '', at: 0 };
+
+async function resolveHead(me) {
+  if (me.source || !me.repo) return '';
+  const branch = me.branch || 'main';
+  const fresh = Date.now() - HEAD_CACHE.at < 60000;
+  if (fresh && HEAD_CACHE.repo === me.repo && HEAD_CACHE.branch === branch) return HEAD_CACHE.sha;
+  let sha = '';
+  try {
+    const r = await fetch('https://api.github.com/repos/' + me.repo + '/commits/' + branch, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'tela-ui' }, cache: 'no-store',
+    });
+    if (r.ok) { const j = await r.json(); sha = String((j && j.sha) || ''); }
+  } catch (_) { /* offline or rate limited: fall back to branch URLs */ }
+  HEAD_CACHE = { repo: me.repo, branch, sha, at: Date.now() };
+  return sha;
+}
+
+function updateUrls(me, name, sha) {
   if (me.source) return [me.source];
+  const ref = sha || me.branch;
   const list = [
-    'https://raw.githubusercontent.com/' + me.repo + '/' + me.branch + '/app/' + name,
+    'https://raw.githubusercontent.com/' + me.repo + '/' + ref + '/app/' + name,
   ];
   if (me.branch) {
-    list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + me.branch + '/app/' + name);
-    list.push('https://raw.githack.com/' + me.repo + '/' + me.branch + '/app/' + name);
-    list.push('https://raw.gitmirror.com/' + me.repo + '/' + me.branch + '/app/' + name);
+    list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + ref + '/app/' + name);
+    list.push('https://raw.githack.com/' + me.repo + '/' + ref + '/app/' + name);
+    list.push('https://raw.gitmirror.com/' + me.repo + '/' + ref + '/app/' + name);
   }
   return list;
 }
@@ -871,7 +890,8 @@ async function readManifest(me) {
   }
   // Every mirror is asked; a stale CDN can still serve an older manifest, so the
   // newest one wins instead of "whichever endpoint answered first".
-  const urls = updateUrls(me, 'manifest.json');
+  const sha = await resolveHead(me);
+  const urls = updateUrls(me, 'manifest.json', sha);
   const got = await Promise.all(urls.map(async (url) => {
     try {
       const m = JSON.parse(await fetchText(url + (url.includes('?') ? '&' : '?') + 'ts=' + Date.now()));
