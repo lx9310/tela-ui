@@ -1,13 +1,14 @@
 {
-    "version":  "1.2.27",
+    "version":  "1.2.28",
     "released":  "2026-12-10",
     "notes":  [
-                  "修「一键 8 步」误选 4 步 LoRA：改为按 v1.1 → v1.0 → 4step 的优先级挑，不再按文件名字母序",
-                  "步数跟着选中 LoRA 走（4 步 LoRA 就设 4 步），提示语会写明「已载入 xxx · 8 步」"
+                  "手动挑过 LoRA 之后切换模式，加速 LoRA 也会自动换成新模式的（风格 LoRA 保留）",
+                  "加速 LoRA 是必选项：缺文件或没挂上都会红字提示，不再悄悄放行",
+                  "步数和加速 LoRA 对齐时不再显示任何提示；只有步数明显偏多才提醒"
               ],
-    "generatedAt":  "2026-12-10 00:59:57",
+    "generatedAt":  "2026-12-10 01:02:14",
     "files":  {
-                  "app.js":  "1a0922be8a983cdd6fee9c76995c454d52cf1bc45b0b6a8633fbbf87212ce83e",
+                  "app.js":  "9d0d8da50b23bd303d6f8b47072066427bddf1446cd987288bff56bbb25722e4",
                   "server.js":  "fb293b4cf9f7d61fb550acdd696873dca84c3054db6da136c4e2fcab3b282070",
                   "index.html":  "d93c31dd25421dd1f216a07ce6b959ca0896aae456c22026b56f44551e94a41c",
                   "app.css":  "41efc0973801b4a455dc0a10cb7d29bac1b589e2bd012eb5dd70156fd1d61f29"

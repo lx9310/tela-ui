@@ -419,30 +419,29 @@ function findTurboLora(mode) {
 }
 
 // Called after the catalogue arrives and whenever the mode changes.
+function isTurboName(n) {
+  return /(ref2v|fl2v|h3).*turbo|turbo.*(ref2v|fl2v)/i.test(String(n || ''));
+}
+
+function turboSteps(name) {
+  return /4step/i.test(String(name || '')) ? 4 : 8;
+}
+
+// Switching mode must re-point the accelerator even after a manual pick: the
+// fl2v file simply does not load on a ref2va checkpoint. Style LoRAs are left
+// alone, only the mode-specific "turbo" file is swapped.
 function ensureTurboLora() {
   const key = turboKeyFor(S.mode);
-  if (!key) {
-    // still-image checkpoints have no use for a step-distilling video LoRA
-    const one = S.loras.length === 1 ? S.loras[0] : null;
-    if (!S.loraTouched && one && DISTILLED.test(String(one.name || ''))) {
-      S.loras = [];
-      S.loraAuto = null;
-      renderLoraChips();
-    }
-    renderLoraWarn();
-    return;
-  }
+  if (!key) { renderLoraWarn(); return; }
   const want = findTurboLora(S.mode);
   if (!want) { renderLoraWarn(); return; }
-  const single = S.loras.length === 1 ? S.loras[0] : null;
-  const onlyTurbo = !!single && DISTILLED.test(String(single.name || ''));
-  const stale = !!single && single.name !== want;
-  // Switch whenever the attached set is empty, or the only thing attached is a
-  // distilled LoRA for the *other* family. Anything the user added by hand is
-  // left alone (S.loraTouched).
-  if (!S.loraTouched && (!single || (onlyTurbo && stale))) {
-    S.loras = [{ name: want, strength: 1, how: 'branch' }];
+  const before = S.loras.map((l) => l.name).join('|');
+  S.loras = S.loras.filter((l) => !(isTurboName(l.name) && l.name !== want));
+  if (!S.loras.some((l) => l.name === want)) {
+    S.loras.unshift({ name: want, strength: 1, how: 'branch' });
     S.loraAuto = want;
+  }
+  if (S.loras.map((l) => l.name).join('|') !== before) {
     renderLoraChips();
     syncSampler();
   }
@@ -453,12 +452,18 @@ function renderLoraWarn() {
   if (!el) return;
   const key = turboKeyFor(S.mode);
   const msgs = [];
-  if (key && !findTurboLora(S.mode)) {
-    msgs.push('找不到推荐的 8 步 LoRA（' + TURBO_LORAS[key][0] + '），Int4 底座跑少步质量会明显下降');
-  } else if (key && !hasDistilledLora() && Number($('steps').value) <= 8) {
-    msgs.push('当前 ' + $('steps').value + ' 步但没有蒸馏 LoRA，建议挂上 8 步 LoRA 或把步数提到 20 以上');
-  } else if (key && hasDistilledLora() && Number($('steps').value) > 12) {
-    msgs.push('挂了 8 步 LoRA 却在跑 ' + $('steps').value + ' 步，8 步就够了');
+  if (key) {
+    const want = findTurboLora(S.mode);
+    const attached = S.loras.find((l) => isTurboName(l.name));
+    const steps = Number($('steps').value) || 8;
+    if (!want) {
+      msgs.push('缺少 8 步加速 LoRA（' + TURBO_LORAS[key][0] + '）。它是必选项，没有它少步出图质量会明显下降');
+    } else if (!attached) {
+      msgs.push('8 步加速 LoRA 必选：建议挂上 ' + want.replace(/\.safetensors$/i, ''));
+    } else {
+      const wantSteps = turboSteps(attached.name);
+      if (steps > wantSteps + 4) msgs.push('当前 ' + steps + ' 步，但加速 LoRA 是 ' + wantSteps + ' 步的，建议把步数对齐到 ' + wantSteps);
+    }
   }
   el.textContent = msgs.join('；');
   el.classList.toggle('hidden', !msgs.length);
