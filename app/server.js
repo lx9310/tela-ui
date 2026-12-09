@@ -1588,6 +1588,18 @@ function buildRenderArgs(f) {
   if (f.sampler && f.sampler !== 'auto') args.push('--sampler', f.sampler);
   if (f.cfg) args.push('--cfg', String(f.cfg));
   if (f.shift) args.push('--shift', String(f.shift));
+
+  // Distilled LoRAs ship a tuned sigma schedule; the engine's auto schedule is
+  // close but not identical, and upstream examples always pass it explicitly.
+  const distilled = (f.loras || []).map((l) => String((l && l.name) || l)).join(' ');
+  const steps = Number(f.steps) || 0;
+  if (!isImage && /8step/i.test(distilled) && steps === 8 && !f.knots) {
+    const TURBO8 = '1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0';
+    args.push('--knots', TURBO8);
+    const si = args.indexOf('--shift');
+    if (si < 0) args.push('--shift', '6/3');
+    else if (String(args[si + 1]) === '12/3') args[si + 1] = '6/3';
+  }
   args.push('--seed', String(f.seed === '' || f.seed == null ? -1 : f.seed));
 
   // :fold cannot apply to a self-contained INT4/NVFP4 checkpoint; :branch is the

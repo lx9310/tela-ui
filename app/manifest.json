@@ -6,10 +6,10 @@
                   "加速 LoRA 是必选项：缺文件或没挂上都会红字提示，不再悄悄放行",
                   "步数和加速 LoRA 对齐时不再显示任何提示；只有步数明显偏多才提醒"
               ],
-    "generatedAt":  "2026-12-10 01:02:14",
+    "generatedAt":  "2026-12-10 01:06:53",
     "files":  {
                   "app.js":  "9d0d8da50b23bd303d6f8b47072066427bddf1446cd987288bff56bbb25722e4",
-                  "server.js":  "fb293b4cf9f7d61fb550acdd696873dca84c3054db6da136c4e2fcab3b282070",
+                  "server.js":  "ba505f87c2f6866f3813dfe6a57be21a112a9736deda2b38cd2cfdbe667c227e",
                   "index.html":  "d93c31dd25421dd1f216a07ce6b959ca0896aae456c22026b56f44551e94a41c",
                   "app.css":  "41efc0973801b4a455dc0a10cb7d29bac1b589e2bd012eb5dd70156fd1d61f29"
               }

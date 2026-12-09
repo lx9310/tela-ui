@@ -1,4 +1,12 @@
 {
+    "1.2.29":  {
+                   "released":  "2026-12-10",
+                   "notes":  [
+                                 "8 步蒸馏 LoRA 现在自动带上官方 sigma 曲线（--knots），不再依赖引擎自动调度",
+                                 "同时把 shift 纠正为上游示例的 6/3（原来固定 12/3）",
+                                 "对齐 README「Official Turbo / Distiller Knots」表，画质折扣的一个真实原因被修掉"
+                             ]
+               },
     "1.2.28":  {
                    "released":  "2026-12-10",
                    "notes":  [
