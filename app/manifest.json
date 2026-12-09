@@ -1,14 +1,15 @@
 {
-    "version":  "1.2.19",
+    "version":  "1.2.20",
     "released":  "2026-12-10",
     "notes":  [
-                  "合并模型目录时优先取 diffusion_models\\tela：只用 tela 格式的 INT4 权重",
-                  "不再把 ComfyUI 导出的 pruned/hyperflow 变体塞进权重下拉，避免 no tensor 报错",
-                  "权重列表新增格式标记（tela 格式 / ComfyUI 格式）供排查"
+                  "同时只允许一个音轨播放：切换产物、开大图、换视频前强制停掉上一个",
+                  "登记所有音视频元素，脱离页面后也能被停止（Chromium 的幽灵播放）",
+                  "页面隐藏、关闭或刷新时统一静音，关掉浏览器不会再留声音",
+                  "预览视频取消循环播放"
               ],
-    "generatedAt":  "2026-12-10 00:06:09",
+    "generatedAt":  "2026-12-10 00:12:11",
     "files":  {
-                  "app.js":  "8944ebf9ca48ef1cf049337ee0f7c0d5150f6230defe4dda1c2b9daa4f39744c",
+                  "app.js":  "b97d854a1bf6809882ee303efee30a49a50d046598ae529bba124cbd9ae09334",
                   "server.js":  "e3fcdb23c6b6851e2ea7733a1e6370beaa37c41e01e6802fe7c040efdb9d5803",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
                   "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"

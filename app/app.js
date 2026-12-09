@@ -952,11 +952,55 @@ function stopMedia(root) {
   for (const el of root.querySelectorAll('video,audio')) {
     try {
       el.pause();
+      el.currentTime = 0;
       el.removeAttribute('src');
       el.load();
     } catch (_) {}
   }
 }
+
+// The UI never needs two clips making noise at once, and a <video> that lost its
+// parent keeps playing until Chromium collects it — which is how you end up with
+// two soundtracks, or with audio that outlives the window. So every swap calls
+// this and only the element that is about to be used is spared.
+// Elements keep playing after we drop the reference, and once detached they are
+// invisible to a DOM query — so every <video>/<audio> we build is registered here
+// and can always be silenced, in or out of the document.
+const LIVE_MEDIA = new Set();
+
+function stopEl(el) {
+  if (!el) return;
+  try {
+    el.pause();
+    el.currentTime = 0;
+    el.removeAttribute('src');
+    el.load();
+  } catch (_) {}
+}
+
+function trackMedia(el) {
+  if (!el) return;
+  LIVE_MEDIA.add(el);
+  el.addEventListener('emptied', () => LIVE_MEDIA.delete(el), { once: true });
+  return el;
+}
+
+function killMedia(keep) {
+  const all = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+  for (const el of LIVE_MEDIA) if (all.indexOf(el) < 0) all.push(el);
+  for (const el of all) {
+    if (keep && (el === keep || (keep.contains && keep.contains(el)))) continue;
+    stopEl(el);
+    LIVE_MEDIA.delete(el);
+  }
+}
+
+// Nothing should be audible once the page is hidden or torn down. Chrome happily
+// keeps a closed tab's audio running while the process lingers in the tray.
+for (const ev of ['pagehide', 'beforeunload', 'unload']) {
+  window.addEventListener(ev, () => killMedia(null));
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) killMedia(null); });
 
 function showResult(file) {
   const box = $('result');
@@ -964,19 +1008,19 @@ function showResult(file) {
   if (!file) { stopMedia(box); box.innerHTML = '<div class="empty">还没有产物</div>'; return; }
   if (S.shownName === file.name && box.querySelector('video,audio,img')) return;
   S.shownName = file.name;
-  stopMedia(box);
+  killMedia(null);
   const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
   const kind = file.kind || (/\.(png|jpe?g|webp)$/i.test(file.name) ? 'image' : /\.(wav|mp3)$/i.test(file.name) ? 'audio' : 'video');
   let media = '';
   if (kind === 'image') media = '<img class="zoomable" src="' + url + '" alt="">';
   else if (kind === 'audio') media = '<audio controls src="' + url + '"></audio>';
-  else media = '<video class="zoomable" controls autoplay loop src="' + url + '"></video>';
+  else media = '<video class="zoomable" controls autoplay playsinline src="' + url + '"></video>';
   box.innerHTML = media + '<div class="actions">'
     + '<button class="btn mini" id="btn-zoom-result">大图</button>'
     + '<a class="btn mini" href="' + url + '" download="' + esc(file.name) + '">下载</a>'
     + '<button class="btn mini" id="btn-open-out">打开目录</button>'
     + '<button class="btn mini danger" id="btn-del-out">删除</button></div>';
-  const mediaEl = box.querySelector('.zoomable');
+  const mediaEl = trackMedia(box.querySelector('.zoomable, audio'));
   if (mediaEl) {
     mediaEl.draggable = false;
     mediaEl.addEventListener('dragstart', (e) => e.preventDefault());
