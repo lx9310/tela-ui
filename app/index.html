@@ -39,9 +39,8 @@
   <button class="tab" data-view="perf">监控</button>
   <button class="tab" data-view="env">环境</button>
   <button class="tab" data-view="update">升级</button>
+  <div class="env-chip" id="env-chip" role="status" title=""></div>
 </nav>
-
-<div class="banner hidden" id="env-banner"></div>
 
 <main>
   <!-- ======================= 生成 ======================= -->
@@ -53,7 +52,6 @@
           <div class="segmented" id="modes">
             <button data-mode="t2v" class="on">文生视频</button>
             <button data-mode="i2v">图生视频</button>
-            <button data-mode="flf2v">首尾帧</button>
             <button data-mode="ref2va">参考图</button>
             <button data-mode="refv2v">参考视频</button>
             <button data-mode="still">生成图像</button>

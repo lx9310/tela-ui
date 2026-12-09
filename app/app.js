@@ -148,47 +148,34 @@ function syncEngineUpdate(env) {
 function applyEnv(env) {
   S.env = env;
   syncEngineUpdate(env);
-  const bar = $('env-banner');
-  if (!bar) return;
+  const chip = $('env-chip');
+  if (!chip) return;
+
+  // The banner used to eat a whole row above the form. Everything it said is
+  // still one hover away, but the visible surface is just the health state.
+  chip.classList.remove('ok', 'warn', 'bad');
+  chip.onclick = null;
+
   if (!env.found) {
-    bar.className = 'banner bad';
-    bar.innerHTML = '<b>没有找到 tela 运行目录</b>'
-      + '<span class="hint">把这个界面文件夹放进 tela 目录也能自动识别，或手动指定：</span>'
-      + (env.sourceTree ? '<span class="warn">识别到源码目录，但没有编译好的 tela.exe（先按 README 编译，或改用 release 包）</span>' : '')
-      + '<input id="rootInput" placeholder="C:\\path\\to\\Tela" style="flex:1;min-width:260px">'
-      + '<button class="btn" id="btn-root">指定目录</button>'
-      + '<button class="btn" id="btn-scan">自动扫描</button>'
-      + '<button class="btn" id="btn-redetect">重新扫描</button>';
-    $('btn-root').onclick = async () => {
-      const r = await api('/api/config', { method: 'POST', body: { telaRoot: $('rootInput').value.trim() } });
-      if (r.error) return toast(r.error);
-      toast('已切换 tela 目录'); loadState();
-    };
-    $('btn-scan').onclick = runScan;
-    $('btn-redetect').onclick = async () => {
-      await api('/api/discover', { method: 'POST', body: {} });
-      toast('已重新扫描'); loadState();
-    };
-    bar.classList.remove('hidden');
+    chip.classList.add('bad');
+    chip.innerHTML = '<span class="dot bad"></span><span>未找到引擎</span>';
+    chip.title = '没有找到 tela 运行目录' + (env.sourceTree ? '\n识别到源码目录，但没有编译好的 tela.exe' : '')
+      + '\n点这里指定目录或自动扫描';
+    chip.onclick = () => runScan();
     return;
   }
-  const parts = ['<span class="dot ok"></span>'];
-  parts.push('tela <code>' + esc(env.exe.replace(/\\bin\\tela\.exe$/i, '')) + '</code>');
-  parts.push('模型 <code>' + esc(env.models) + '</code>');
-  if (env.engineLayout === 'bare') {
-    parts.push('<span class="warn">解压版引擎：引擎升级请下载新版压缩包，界面仍可自动更新</span>');
-  } else if (env.engineLayout === 'source') {
-    parts.push('<span class="warn">源码目录：引擎需自行编译更新，界面仍可自动更新</span>');
-  } else if (!env.hasUpdateScript) {
-    parts.push('<span class="warn">缺少 deploy/update.ps1（引擎升级不可用）</span>');
-  }
-  parts.push('<button class="btn mini" id="btn-scan">自动扫描</button>');
-  bar.className = 'banner ok';
-  bar.innerHTML = parts.join(' <span class="sep">·</span> ');
-  bar.classList.remove('hidden');
-  if ($('btn-scan')) $('btn-scan').onclick = runScan;
-}
 
+  const warn = env.engineLayout === 'bare' || env.engineLayout === 'source' || !env.hasUpdateScript;
+  chip.classList.add(warn ? 'warn' : 'ok');
+  chip.innerHTML = '<span class="dot ' + (warn ? 'warn' : 'ok') + '"></span><span>' + (warn ? '可用 · 有限制' : 'OK') + '</span>';
+  const lines = ['引擎 ' + env.exe.replace(/\\bin\\tela\.exe$/i, ''), '模型 ' + env.models];
+  if (env.modelRoots && env.modelRoots.length > 1) lines.push('合并 ' + env.modelRoots.length + ' 个模型目录');
+  if (env.engineLayout === 'bare') lines.push('解压版引擎：引擎升级需下载新版压缩包，界面仍可自动更新');
+  if (env.engineLayout === 'source') lines.push('源码目录：引擎需自行编译更新，界面仍可自动更新');
+  if (!env.hasUpdateScript) lines.push('缺少 deploy/update.ps1，引擎升级不可用');
+  chip.title = lines.join('\n');
+  chip.onclick = () => runScan();
+}
 // A friend may only have downloaded the Ref2VA family; grey out what cannot run.
 function applyModes(modes) {
   for (const b of $('modes').children) {
@@ -197,10 +184,17 @@ function applyModes(modes) {
     b.classList.toggle('disabled', !ok);
     b.title = ok ? '' : (m.reason || '缺少权重');
   }
-  if (modes.length && !modes.every((m) => m.ready)) {
-    const bad = modes.filter((m) => !m.ready).map((m) => m.label);
-    const el = $('mode-note');
-    if (el) { el.textContent = '不可用：' + bad.join('、'); el.classList.remove('hidden'); }
+  // If the saved mode cannot run on this machine, land on one that can.
+  const cur = $('modes').querySelector('button.on');
+  if (cur && cur.classList.contains('disabled')) {
+    const pick = [...$('modes').children].find((b) => !b.classList.contains('disabled'));
+    if (pick) setMode(pick.dataset.mode);
+  }
+  const note = $('mode-note');
+  if (note) {
+    const bad = modes.filter((m) => m.ready === false).map((m) => m.label);
+    if (bad.length) { note.textContent = '这台机器缺权重，暂不可用：' + bad.join('、'); note.classList.remove('hidden'); }
+    else { note.textContent = ''; note.classList.add('hidden'); }
   }
 }
 
@@ -404,7 +398,6 @@ function mustCfg1() {
 const REF_HINT = {
   t2v: '这个模式不需要参考素材',
   i2v: '首帧：决定画面起点的图片',
-  flf2v: '首帧 + 尾帧：给定起点和终点',
   ref2va: '参考图 / 视频 / 音频：人物、场景、音色',
   refv2v: '参考视频：动作与镜头',
   still: '这个模式不需要参考素材',
@@ -435,7 +428,7 @@ function syncModeFields() {
   const label = $('refsLabel');
   if (label) label.textContent = REF_HINT[S.mode] || '参考素材';
   if (wantsRefs) {
-    const wantKind = (S.mode === 'i2v' || S.mode === 'flf2v') ? 'first' : 'ref';
+    const wantKind = S.mode === 'i2v' ? 'first' : 'ref';
     if ($('refKind').value !== wantKind) $('refKind').value = wantKind;
   }
   // keep S.refs in sync with what the mode actually accepts
@@ -634,10 +627,9 @@ const REF_LABEL = { ref: '参考', first: '首帧', last: '尾帧', canvas: '画
 
 // 每个模式需要几个槽位：单槽的会替换，多槽的会追加
 const SLOT_DEFS = {
-  i2v: [{ kind: 'first', label: '首帧', note: '画面从这里开始', accept: 'image/*' }],
-  flf2v: [
-    { kind: 'first', label: '首帧', note: '画面从这里开始', accept: 'image/*' },
-    { kind: 'last', label: '尾帧', note: '画面结束在这里', accept: 'image/*' },
+  i2v: [
+    { kind: 'first', label: '首帧', note: '必填 · 画面从这里开始', accept: 'image/*' },
+    { kind: 'last', label: '尾帧', note: '可选 · 画面结束在这里', accept: 'image/*' },
   ],
   ref2va: [{ kind: 'ref', label: '参考素材', note: '图 / 视频 / 音频', accept: 'image/*,video/*,audio/*', multi: true }],
   refv2v: [{ kind: 'ref', label: '参考视频', note: '动作与镜头', accept: 'video/*' }],
@@ -867,9 +859,7 @@ async function startRender() {
   if (S.mode === 'ref2va' || S.mode === 'refv2v') {
     if (!payload.refs.length) { toast('该模式至少需要一个参考文件', true); return; }
   }
-  if (S.mode === 'i2v' || S.mode === 'flf2v') {
-    if (!payload.firstFrame) { toast('请添加首帧图片', true); return; }
-  }
+  if (S.mode === 'i2v' && !payload.firstFrame) { toast('请先选一张首帧图片', true); return; }
   if (S.mode === 'r2i' && !payload.refs.length) { toast('请添加参考图', true); return; }
   clearLog('log');
   S.startedAt = 0;
@@ -1762,7 +1752,7 @@ async function sendFeedback() {
   const bodyTrim = text.length > max ? text.slice(0, max) + '\n…（完整内容已复制到剪贴板）' : text;
   window.location.href = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(subject) +
     '&body=' + encodeURIComponent(bodyTrim);
-  toast(copied ? '已打开邮箱；没弹出的话内容已在剪贴板，粘贴到微信发给作者即可' : '已尝试打开邮箱客户端');
+  toast(copied ? '内容已复制，并尝试打开邮箱；没弹出就把内容粘贴到微信或 QQ 发给作者' : '已尝试打开邮箱客户端，但没能写入剪贴板，请在弹窗里 Ctrl+A 复制');
 }
 
 async function saveFeedback() {
