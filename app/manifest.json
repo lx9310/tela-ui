@@ -1,15 +1,15 @@
 {
-    "version":  "1.2.1",
+    "version":  "1.2.2",
     "released":  "2026-12-09",
     "notes":  [
-                  "检查更新改为先取仓库 HEAD 提交，再按提交拉文件，CDN 缓存不再影响即时性",
-                  "多镜像并行取 manifest，取版本最高的一个，旧缓存永远盖不回去",
-                  "单文件下载逐个 SHA-256 校验，校验失败自动换下一个镜像"
+                  "用仓库提交的 atom 源解析 HEAD，不依赖 GitHub API 配额，检查更新立刻能看到刚发布的版本",
+                  "已是最新时展示本机版本的更新日志，不再出现「新版本号配旧版本说明」",
+                  "预览区大图直出、点击进灯箱、滚轮缩放三者配合，放大后的按钮不再误触"
               ],
-    "generatedAt":  "2026-12-09 22:46:26",
+    "generatedAt":  "2026-12-09 22:47:58",
     "files":  {
                   "app.js":  "08978592dc03fdad7426c3ab144985c6e5b3a484a481fbe3a53c4dcf2c25c396",
-                  "server.js":  "135d57f8f53d0635a8d4f9fcec1404d46ff0e99a4144e2cf56481f92ccf577a9",
+                  "server.js":  "c4ccd63b00200c180bec6eb461b7c3c6605e1a8f69abe0e14f1b2a5f60d5f5dd",
                   "index.html":  "2a0309b0a861be779d42647b8a8504725dae420bf163f6d2ca981da6cbca9e51",
                   "app.css":  "d7b48e15bb724cd13b44acf2e0de0d616defe08ed696ca35889b42ed466b044a"
               }

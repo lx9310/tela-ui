@@ -836,12 +836,21 @@ async function resolveHead(me) {
   const fresh = Date.now() - HEAD_CACHE.at < 60000;
   if (fresh && HEAD_CACHE.repo === me.repo && HEAD_CACHE.branch === branch) return HEAD_CACHE.sha;
   let sha = '';
+  // github.com/commits/<branch>.atom is dynamic (no CDN, no auth), so it is the
+  // most reliable way to learn the current head without hitting the API limit.
   try {
-    const r = await fetch('https://api.github.com/repos/' + me.repo + '/commits/' + branch, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'tela-ui' }, cache: 'no-store',
-    });
-    if (r.ok) { const j = await r.json(); sha = String((j && j.sha) || ''); }
-  } catch (_) { /* offline or rate limited: fall back to branch URLs */ }
+    const t = await fetchText('https://github.com/' + me.repo + '/commits/' + branch + '.atom');
+    const m = /Grit::Commit\/([0-9a-f]{40})/.exec(t || '');
+    if (m) sha = m[1];
+  } catch (_) { /* fall through */ }
+  if (!sha) {
+    try {
+      const r = await fetch('https://api.github.com/repos/' + me.repo + '/commits/' + branch, {
+        headers: { accept: 'application/vnd.github+json', 'user-agent': 'tela-ui' }, cache: 'no-store',
+      });
+      if (r.ok) { const j = await r.json(); sha = String((j && j.sha) || ''); }
+    } catch (_) { /* offline: fall back to branch URLs */ }
+  }
   HEAD_CACHE = { repo: me.repo, branch, sha, at: Date.now() };
   return sha;
 }
@@ -928,6 +937,16 @@ async function fetchEntry(me, name, sha) {
   throw lastErr || new Error(name + ' 下载失败');
 }
 
+function readLocalNotes(version) {
+  try {
+    const p = path.join(APP_DIR, 'changelog.json');
+    if (!isFile(p)) return null;
+    const all = readJson(p) || {};
+    const e = all[String(version || '')];
+    if (!e) return null;
+    return { notes: Array.isArray(e.notes) ? e.notes : [], released: e.released || '' };
+  } catch (_) { return null; }
+}
 async function selfUpdate(body) {
   const me = Object.assign(readSelf(), {
     repo: CONFIG.updateRepo || readSelf().repo || '',
@@ -944,10 +963,16 @@ async function selfUpdate(body) {
     me.updateAvailable = available;
     me.checkedAt = new Date().toISOString();
     fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
+    let notesOut = manifest.notes || [];
+    let releasedOut = manifest.released || '';
+    if (!available) {
+      const local = readLocalNotes(current);
+      if (local) { notesOut = local.notes; releasedOut = local.released || releasedOut; }
+    }
     if (!available || action === 'check') {
       return {
         ok: true, current, latest, available, files: manifest.files || {}, applied: [],
-        notes: manifest.notes || [], released: manifest.released || '',
+        notes: notesOut, released: releasedOut,
       };
     }
     const applied = [];
