@@ -825,6 +825,21 @@ function updateBase(me) {
   return '';
 }
 
+// GitHub's raw CDN caches a path for a few minutes and ignores query strings, so a
+// fresh push can still be served stale. Always try every mirror and accept only the
+// bytes whose SHA-256 matches the manifest: stale mirrors then simply lose the race.
+function updateUrls(me, name) {
+  if (me.source) return [me.source];
+  const list = [
+    'https://raw.githubusercontent.com/' + me.repo + '/' + me.branch + '/app/' + name,
+  ];
+  if (me.branch) {
+    list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + me.branch + '/app/' + name);
+    list.push('https://raw.gitmirror.com/' + me.repo + '/' + me.branch + '/app/' + name);
+  }
+  return list;
+}
+
 async function fetchText(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
@@ -839,7 +854,39 @@ async function readManifest(me) {
     if (!isFile(p)) throw new Error('找不到 ' + p);
     return readJson(p);
   }
-  return JSON.parse(await fetchText(base + 'manifest.json?ts=' + Date.now()));
+  let lastErr = null;
+  for (const url of updateUrls(me, 'manifest.json')) {
+    try {
+      const m = JSON.parse(await fetchText(url + (url.includes('?') ? '&' : '?') + 'ts=' + Date.now()));
+      if (m && m.files) return m;
+      lastErr = new Error('manifest 内容不合法: ' + url);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('无法获取 manifest');
+}
+
+async function fetchEntry(me, name, sha) {
+  if (me.source) {
+    const buf = fs.readFileSync(path.join(me.source, name));
+    const got = crypto.createHash('sha256').update(buf).digest('hex');
+    if (sha && got !== sha) throw new Error(name + ' 校验失败');
+    return buf;
+  }
+  let lastErr = null;
+  for (const url of updateUrls(me, name)) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+      const buf = Buffer.from(await r.arrayBuffer());
+      const got = crypto.createHash('sha256').update(buf).digest('hex');
+      if (sha && got !== sha) {
+        lastErr = new Error(name + ' 校验失败 (' + url.split('/')[2] + ')');
+        continue;                                        // stale mirror - try the next one
+      }
+      return buf;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error(name + ' 下载失败');
 }
 
 async function selfUpdate(body) {
@@ -861,16 +908,11 @@ async function selfUpdate(body) {
     if (!available || action === 'check') {
       return { ok: true, current, latest, available, files: manifest.files || {}, applied: [] };
     }
-    const base = updateBase(me);
     const applied = [];
     for (const [name, sha] of Object.entries(manifest.files || {})) {
       if (!/^[\w.-]+$/.test(name)) continue;
       const dest = path.join(APP_DIR, name);
-      let buf;
-      if (me.source) buf = fs.readFileSync(path.join(me.source, name));
-      else buf = Buffer.from(await (await fetch(base + name + '?ts=' + Date.now())).arrayBuffer());
-      const got = crypto.createHash('sha256').update(buf).digest('hex');
-      if (sha && got !== sha) throw new Error(name + ' 校验失败');
+      const buf = await fetchEntry(me, name, sha);
       fs.writeFileSync(dest + '.new', buf);
       applied.push({ name, bytes: buf.length });
     }
