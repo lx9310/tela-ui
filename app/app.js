@@ -173,6 +173,8 @@ function applyModes(modes) {
 function applySelfUpdate(su) {
   const uv = document.getElementById('ui-ver');
   if (uv && su && su.version) uv.textContent = 'UI ' + su.version;
+  const src = document.getElementById('self-source');
+  if (src) src.textContent = su && su.configured ? '更新源 · ' + (su.repo || '') + '@' + (su.branch || 'main') : '更新源未配置';
   S.self = su;
   const el = $('self-version');
   const note = $('self-note');
