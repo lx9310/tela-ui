@@ -1024,15 +1024,24 @@ function showResult(file) {
   if (mediaEl) {
     mediaEl.draggable = false;
     mediaEl.addEventListener('dragstart', (e) => e.preventDefault());
-    const zoom = attachZoom(box, mediaEl, (p) => {
-      const badge = $('zoombadge');
-      badge.textContent = p + '%';
-      badge.classList.toggle('hidden', p === 100);
-    });
-    mediaEl.title = '滚轮缩放 · 点击看大图';
-    mediaEl.addEventListener('click', () => {
-      if (zoom.scale() <= 1.001) openLightbox(file, S.outputs);
-    });
+    // Wheel zoom is for stills only. On a video it fights the timeline and the
+    // frame must not change size while the clip plays, so images get the zoom
+    // and the click-through, video just plays inside a fixed box.
+    if (kind === 'image') {
+      const zoom = attachZoom(box, mediaEl, (p) => {
+        const badge = $('zoombadge');
+        badge.textContent = p + '%';
+        badge.classList.toggle('hidden', p === 100);
+      });
+      mediaEl.title = '滚轮缩放 · 点击看大图';
+      mediaEl.addEventListener('click', () => {
+        if (zoom.scale() <= 1.001) openLightbox(file, S.outputs);
+      });
+    } else {
+      $('zoombadge').classList.add('hidden');
+      box.classList.remove('zoomed');
+      mediaEl.title = '';
+    }
   }
   $('btn-zoom-result').onclick = () => openLightbox(file, S.outputs);
   $('btn-open-out').onclick = () => api('/api/select-dir', { method: 'POST', body: JSON.stringify({ file: file.name }) });

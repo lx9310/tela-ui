@@ -1,17 +1,16 @@
 {
-    "version":  "1.2.20",
+    "version":  "1.2.21",
     "released":  "2026-12-10",
     "notes":  [
-                  "同时只允许一个音轨播放：切换产物、开大图、换视频前强制停掉上一个",
-                  "登记所有音视频元素，脱离页面后也能被停止（Chromium 的幽灵播放）",
-                  "页面隐藏、关闭或刷新时统一静音，关掉浏览器不会再留声音",
-                  "预览视频取消循环播放"
+                  "预览框固定尺寸，不再随图片/视频比例变化，缩略图位置不再跳动",
+                  "视频资产取消滚轮缩放，只在框内播放；缩放与点击看大图仅对图片生效",
+                  "竖屏与横屏素材统一在框内等比留边显示"
               ],
-    "generatedAt":  "2026-12-10 00:12:11",
+    "generatedAt":  "2026-12-10 00:13:48",
     "files":  {
-                  "app.js":  "b97d854a1bf6809882ee303efee30a49a50d046598ae529bba124cbd9ae09334",
+                  "app.js":  "07091476e5194ece025bc7e5c3b1fd72509c106686a1ffcc6ac2ef39dce9c1c2",
                   "server.js":  "e3fcdb23c6b6851e2ea7733a1e6370beaa37c41e01e6802fe7c040efdb9d5803",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
-                  "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
+                  "app.css":  "e0f61940dac160db3d2efe2492d39a961ea26db6e7ad7f408a1a3d10f67d0a0d"
               }
 }
