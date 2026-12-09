@@ -1,0 +1,1292 @@
+// TELA Web UI - local control panel for the tela binary.
+// Zero dependencies. Binds loopback only. Runs tela as a child process and
+// streams its stderr (where tela reports everything) to the browser over SSE.
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+
+// ------------------------------------------------------------------ locations
+// This UI can live anywhere: inside the tela checkout, or in a folder you send
+// to a friend. Everything about the host (tela install, models, outputs) is
+// discovered at boot and can be re-pointed at runtime; the answers live in a
+// per-machine config so the shipped folder stays portable.
+const APP_DIR = __dirname;
+const DATA_DIR = process.env.TELA_UI_DATA || path.join(process.env.LOCALAPPDATA || os.homedir(), 'TelaUI');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+const STATS_FILE = path.join(DATA_DIR, 'ui-stats.json');
+const SELF_FILE = path.join(APP_DIR, 'version.json');
+
+let CONFIG = {};
+try { CONFIG = readJson(CONFIG_FILE) || {}; } catch (_) { CONFIG = {}; }
+
+function saveConfig() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(CONFIG, null, 2), 'utf8');
+  } catch (e) { console.error('[config] save failed: ' + e.message); }
+}
+
+const isDir = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch (_) { return false; } };
+const isFile = (p) => { try { return !!p && fs.statSync(p).isFile(); } catch (_) { return false; } };
+
+function versionOf(name) {
+  const m = /v?(\d+(?:\.\d+){0,3})/i.exec(String(name || ''));
+  return m ? m[1].split('.').map(Number).concat([0, 0, 0]).slice(0, 3) : [0, 0, 0];
+}
+function newer(a, b) {
+  const x = versionOf(a), y = versionOf(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+function findTelaExe(root) {
+  const cur = path.join(root, 'runtime', 'current', 'bin', 'tela.exe');
+  if (isFile(cur)) return cur;
+  const vers = path.join(root, 'runtime', 'versions');
+  if (isDir(vers)) {
+    const dirs = fs.readdirSync(vers).filter((n) => isDir(path.join(vers, n))).sort((a, b) => (newer(a, b) ? -1 : 1));
+    for (const d of dirs) {
+      const exe = path.join(vers, d, 'bin', 'tela.exe');
+      if (isFile(exe)) return exe;
+    }
+  }
+  return null;
+}
+
+// Cheap, bounded probing: only the places people actually unpack tela.
+function probeRoots() {
+  const home = process.env.USERPROFILE || os.homedir();
+  const seeds = [
+    CONFIG.telaRoot,
+    process.env.TELA_ROOT,
+    path.resolve(APP_DIR, '..'),          // UI shipped inside the checkout
+    path.resolve(APP_DIR, '..', '..'),
+    path.join(home, 'Desktop', 'Tela'),
+    path.join(home, 'Tela'),
+    path.join(home, 'Documents', 'Tela'),
+    path.join(home, 'Downloads', 'Tela'),
+    'C:\\Tela', 'D:\\Tela', 'E:\\Tela',
+  ];
+  const seen = new Set();
+  const hits = [];
+  for (const seed of seeds) {
+    if (!seed || seen.has(seed)) continue;
+    seen.add(seed);
+    const exe = findTelaExe(seed);
+    if (exe) hits.push({ root: seed, exe });
+  }
+  return hits;
+}
+
+function looksLikeModelRoot(dir) {
+  return isDir(dir) && (isDir(path.join(dir, 'diffusion_models')) || isDir(path.join(dir, 'text_encoders')) ||
+    isDir(path.join(dir, 'vae')) || isDir(path.join(dir, 'loras')));
+}
+
+// A flat folder full of safetensors is normalised into a model root made of
+// hard links, which is what tela's TELA_MODELS expects.
+function classifySafetensor(name, sizeBytes) {
+  const n = name.toLowerCase();
+  const mb = sizeBytes ? sizeBytes / 1048576 : 0;
+  if (/qwen3vl|text_encoder|t5xxl|umt5/.test(n)) return 'text_encoders';
+  if (/vae/.test(n)) return 'vae';
+  // A full MiniMax-H3 checkpoint is >= 5 GB, a LoRA is <= 2.5 GB. Trust size
+  // first: real filenames are too creative to classify by wording alone.
+  if (mb >= 2500) return 'diffusion_models';
+  if (mb > 0) return 'loras';
+  if (/(ref2va|fl2va|fl2v|r2v|image|dit|h3)/.test(n) && /(int4|int8|fp8|fp16|bf16|nvfp4)/.test(n)) {
+    return 'diffusion_models';
+  }
+  if (/lora|turbo|step\d|realism|style|orbit|cinem/.test(n)) return 'loras';
+  if (/(ref2va|fl2va|fl2v|r2v|dit|h3)/.test(n)) return 'diffusion_models';
+  return null;
+}
+
+function bindFlatModels(src, force) {
+  const target = path.join(DATA_DIR, 'modelroot');
+  let linked = 0, skipped = 0;
+  const walk = (dir, depth) => {
+    if (depth > 2) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(full, depth + 1); continue; }
+      if (!/\.safetensors$/i.test(e.name)) continue;
+      let size = 0;
+      try { size = fs.statSync(full).size; } catch (_) { }
+      const slot = classifySafetensor(e.name, size);
+      if (!slot) { skipped++; continue; }
+      const dest = path.join(target, slot, e.name);
+      if (isFile(dest) && !force) { linked++; continue; }
+      try {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        if (isFile(dest)) fs.unlinkSync(dest);
+        try { fs.linkSync(full, dest); } catch (_) { fs.copyFileSync(full, dest); }
+        linked++;
+      } catch (err) { skipped++; }
+    }
+  };
+  walk(src, 0);
+  return { root: target, linked, skipped };
+}
+
+function probeModelDirs(root) {
+  const home = process.env.USERPROFILE || os.homedir();
+  const seeds = [
+    CONFIG.models,
+    process.env.TELA_MODELS,
+    root && path.join(root, 'runtime', 'models'),
+    path.join(home, '.tela', 'models'),
+    path.join(home, 'Documents', 'ComfyUI', 'models'),
+    path.join(home, 'ComfyUI', 'models'),
+    'D:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI\\ComfyUI\\models',
+    'C:\\ComfyUI\\models', 'D:\\ComfyUI\\models',
+  ];
+  const out = [];
+  const seen = new Set();
+  for (const s of seeds) {
+    if (!s || seen.has(s) || !isDir(s)) continue;
+    seen.add(s);
+    if (looksLikeModelRoot(s)) out.push(s);
+    else if (fs.readdirSync(s).some((n) => /\.safetensors$/i.test(n))) out.push(s);
+  }
+  return out;
+}
+
+let ENV = {};
+let MODELS = '';
+let OUTPUTS = '';
+let INPUTS = '';
+let LOGS = '';
+let CACHE = '';
+let RUNTIME = '';
+let CURRENT = '';
+let VERSIONS = '';
+let TELA = '';
+let UPDATE_PS1 = '';
+let PROMPT_DIR = '';
+let ALIAS_DIR = '';
+
+function resolveEnv() {
+  const roots = probeRoots();
+  const root = CONFIG.telaRoot && isFile(findTelaExe(CONFIG.telaRoot)) ? CONFIG.telaRoot : (roots[0] && roots[0].root) || '';
+  const exe = root ? findTelaExe(root) : '';
+  RUNTIME = root ? path.join(root, 'runtime') : path.join(DATA_DIR, 'runtime');
+  CURRENT = path.join(RUNTIME, 'current');
+  VERSIONS = path.join(RUNTIME, 'versions');
+  TELA = exe || '';
+  UPDATE_PS1 = isFile(path.join(APP_DIR, 'update.ps1')) ? path.join(APP_DIR, 'update.ps1')
+    : path.join(root || '', 'deploy', 'update.ps1');
+
+  // models: explicit config wins, then a normal tela layout, then a binder
+  // over a flat download folder, then ComfyUI's models directory.
+  // explicit config, then an explicit env var, then a normal tela layout
+  const candidates = probeModelDirs(root);
+  const explicit = CONFIG.models || process.env.TELA_MODELS || '';
+  let models = explicit || (root && path.join(root, 'runtime', 'models')) || '';
+  if (explicit && !looksLikeModelRoot(explicit)) {
+    // Someone pointed us at a plain download folder: sort it into slots by name
+    // instead of silently using a different directory.
+    try { models = bindFlatModels(explicit, false).root; } catch (_) { models = explicit; }
+  } else if (!models || !looksLikeModelRoot(models)) {
+    const normal = candidates.find((c) => looksLikeModelRoot(c));
+    if (normal) models = normal;
+    else if (candidates.length) {
+      const flat = candidates.find((c) => !looksLikeModelRoot(c));
+      if (flat) {
+        try { models = bindFlatModels(flat, false).root; } catch (_) { models = flat; }
+      }
+    }
+  }
+  MODELS = models || path.join(DATA_DIR, 'modelroot');
+  OUTPUTS = CONFIG.outputs || process.env.TELA_OUTPUT_DIR || (root ? path.join(RUNTIME, 'outputs') : path.join(DATA_DIR, 'outputs'));
+  CACHE = process.env.TELA_CACHE || (root ? path.join(RUNTIME, 'cache') : path.join(DATA_DIR, 'cache'));
+  INPUTS = CONFIG.inputs || path.join(DATA_DIR, 'inputs');
+  LOGS = path.join(DATA_DIR, 'logs');
+
+  for (const d of [OUTPUTS, INPUTS, LOGS]) fs.mkdirSync(d, { recursive: true });
+  PROMPT_DIR = path.join(INPUTS, 'prompts');
+  ALIAS_DIR = path.join(INPUTS, 'alias');
+  fs.mkdirSync(PROMPT_DIR, { recursive: true });
+  fs.mkdirSync(ALIAS_DIR, { recursive: true });
+
+  ENV = {
+    root: root || '',
+    exe: TELA,
+    version: '', gpu: '', hasUpdateScript: isFile(UPDATE_PS1),
+    models: MODELS, outputs: OUTPUTS, inputs: INPUTS, logs: LOGS, cache: CACHE,
+    runtime: RUNTIME,
+    candidates: roots.map((r) => r.root),
+  };
+  return ENV;
+}
+resolveEnv();
+
+const NONASCII = /[^\x00-\x7F]/;
+
+// Windows hands argv to native programs as ANSI bytes (this box is CP936), but
+// tela decodes its arguments as UTF-8. Any non-ASCII argument therefore arrives
+// as mojibake - a Chinese prompt turns into garbage tokens and the render is
+// unrelated to what was asked. Prompts have an escape hatch (`--prompt @file`,
+// read as UTF-8), so route anything non-ASCII through a file.
+function promptArg(text, tag) {
+  if (!text) return null;
+  if (!NONASCII.test(text)) return text;
+  const h = crypto.createHash('sha1').update(text, 'utf8').digest('hex').slice(0, 12);
+  const file = path.join(PROMPT_DIR, tag + '-' + h + '.txt');
+  if (!fs.existsSync(file) || fs.statSync(file).size === 0) fs.writeFileSync(file, text, 'utf8');
+  return '@' + file;
+}
+
+// Same limitation for paths: a reference image called "猫.png" cannot be passed
+// on the command line. Give the engine an ASCII alias (hard link when possible).
+function pathArg(p) {
+  if (!p) return null;
+  if (!NONASCII.test(p)) return p;
+  const abs = path.resolve(ENV.root || APP_DIR, p);
+  const ext = path.extname(abs);
+  const h = crypto.createHash('sha1').update(abs, 'utf8').digest('hex').slice(0, 12);
+  const alias = path.join(ALIAS_DIR, h + ext);
+  if (!fs.existsSync(alias)) {
+    try { fs.linkSync(abs, alias); }
+    catch (_) { fs.copyFileSync(abs, alias); }
+  }
+  return alias;
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav', '.mp3': 'audio/mpeg',
+  '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
+  '.safetensors': 'application/octet-stream',
+};
+
+// ---------------------------------------------------------------- child env
+function childEnv() {
+  return Object.assign({}, process.env, {
+    TELA_MODELS: MODELS,
+    COMFYUI_MODELS: 'off',
+    TELA_CACHE: CACHE,
+    TELA_OUTPUT_DIR: OUTPUTS,
+  });
+}
+
+// ---------------------------------------------------------------- job model
+let job = null; // single active job
+const clients = new Set(); // SSE response objects
+
+// ------------------------------------------------------------------ live perf
+// One tick per second, pushed over SSE: enough for a Task-Manager style panel
+// without touching the render process.
+const PERF = {
+  cpu: { pct: 0, cores: os.cpus().length, clock: 0 },
+  mem: { used: 0, total: 0, pct: 0 },
+  disk: { used: 0, total: 0, pct: 0 },
+  gpu: { name: '', util: 0, memUsed: 0, memTotal: 0, temp: 0, power: 0, enc: 0, dec: 0, ok: false },
+  at: 0,
+};
+const PERF_HIST = { cpu: [], mem: [], disk: [], gpu: [] };
+const PERF_POINTS = 60;
+let cpuPrev = os.cpus();
+let gpuBusy = false;
+
+function num(v) {
+  const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function sampleCpu() {
+  const now = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (let i = 0; i < now.length; i++) {
+    const a = now[i].times;
+    const b = (cpuPrev[i] && cpuPrev[i].times) || a;
+    idle += a.idle - b.idle;
+    total += (a.user - b.user) + (a.nice - b.nice) + (a.sys - b.sys) + (a.idle - b.idle) + (a.irq - b.irq);
+  }
+  cpuPrev = now;
+  PERF.cpu.pct = total > 0 ? Math.max(0, Math.min(100, Math.round((1 - idle / total) * 100))) : 0;
+  PERF.cpu.cores = now.length;
+  PERF.cpu.clock = Math.round((now[0].speed || 0)) / 1000;
+}
+
+function sampleMem() {
+  const total = os.totalmem();
+  const used = total - os.freemem();
+  PERF.mem = {
+    used: Math.round((used / 2 ** 30) * 10) / 10,
+    total: Math.round((total / 2 ** 30) * 10) / 10,
+    pct: Math.round((used / total) * 100),
+  };
+}
+
+function sampleDisk() {
+  try {
+    const st = fs.statfsSync(ENV.root || APP_DIR);
+    const total = st.blocks * st.bsize;
+    const free = st.bavail * st.bsize;
+    PERF.disk = {
+      used: Math.round(((total - free) / 2 ** 30) * 10) / 10,
+      total: Math.round((total / 2 ** 30) * 10) / 10,
+      pct: Math.round(((total - free) / total) * 100),
+    };
+  } catch (_) { /* keep the previous sample */ }
+}
+
+function sampleGpu() {
+  if (gpuBusy) return;
+  gpuBusy = true;
+  const q = 'name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,utilization.encoder,utilization.decoder';
+  let p;
+  try {
+    p = spawn('nvidia-smi', ['--query-gpu=' + q, '--format=csv,noheader,nounits'], { windowsHide: true });
+  } catch (_) { gpuBusy = false; return; }
+  let out = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.on('error', () => { gpuBusy = false; });
+  p.on('close', () => {
+    gpuBusy = false;
+    const line = out.trim().split(/\r?\n/)[0];
+    if (!line) return;
+    const f = line.split(',').map((x) => x.trim());
+    PERF.gpu = {
+      name: f[0] || PERF.gpu.name,
+      util: num(f[1]),
+      memUsed: Math.round((num(f[2]) / 1024) * 10) / 10,
+      memTotal: Math.round((num(f[3]) / 1024) * 10) / 10,
+      temp: num(f[4]),
+      power: num(f[5]),
+      enc: num(f[6]),
+      dec: num(f[7]),
+      ok: true,
+    };
+  });
+}
+
+function perfSnapshot() {
+  return { cpu: PERF.cpu, mem: PERF.mem, disk: PERF.disk, gpu: PERF.gpu, at: PERF.at, hist: PERF_HIST };
+}
+
+function samplePerf() {
+  sampleCpu();
+  sampleMem();
+  sampleDisk();
+  sampleGpu();
+  PERF.at = Date.now();
+  PERF_HIST.cpu.push(PERF.cpu.pct);
+  PERF_HIST.mem.push(PERF.mem.pct);
+  PERF_HIST.disk.push(PERF.disk.pct);
+  PERF_HIST.gpu.push(PERF.gpu.ok ? PERF.gpu.util : 0);
+  for (const k of Object.keys(PERF_HIST)) {
+    if (PERF_HIST[k].length > PERF_POINTS) PERF_HIST[k].splice(0, PERF_HIST[k].length - PERF_POINTS);
+  }
+  broadcast({ t: 'perf', perf: perfSnapshot() });
+}
+
+function snapJob() {
+  if (!job) return null;
+  if (job.kind === 'render' && job.meta) computeProgress(job);
+  return {
+    id: job.id, kind: job.kind, label: job.label, status: job.status,
+    startedAt: job.startedAt, endedAt: job.endedAt, exitCode: job.exitCode,
+    args: job.args, meta: job.meta, lines: job.log.length,
+  };
+}
+
+function send(res, obj) {
+  try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (_) { /* gone */ }
+}
+function broadcast(obj) { for (const c of clients) send(c, obj); }
+
+function clean(text) {
+  // tela ends lines with CRLF and redraws its HUD with bare CR; keep the last
+  // non-empty CR segment (the newest state of that line) and drop ANSI escapes.
+  const parts = String(text).split('\r').filter((x) => x.length);
+  const last = parts.length ? parts[parts.length - 1] : '';
+  return last.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
+}
+
+const STAGE_RULES = [
+  [/ready in/i, '初始化'],
+  [/^model /i, '加载权重'],
+  [/w4a4 self-contained|w4a8 self-contained|pdd loaded/i, '加载 DiT'],
+  [/text_w4a8|text_w8a8|text_encoder prefix/i, '文本编码'],
+  [/^cache prompt=/i, '缓存'],
+  [/after encode|codecs evicted/i, '释放编码器'],
+  [/vae loaded/i, 'VAE'],
+  [/refmod|ref_cache|pcrg/i, '参考模块'],
+  [/^schedule source|^schedule /i, '采样'],
+  [/^stages /i, '计时'],
+  [/\[tela:perf\]/i, '性能统计'],
+  [/^clip /i, '收尾'],
+  [/^render /i, '完成'],
+];
+
+// Percent bands per stage. "采样" is the long one and is interpolated by time.
+const PHASE_BANDS = {
+  '启动': [0, 2], '初始化': [2, 5], '加载权重': [5, 10], '加载 DiT': [10, 16],
+  '文本编码': [16, 24], '缓存': [24, 26], '释放编码器': [26, 27], 'VAE': [27, 30],
+  '参考模块': [30, 32], '采样': [32, 92], '计时': [92, 94], '性能统计': [94, 97],
+  '收尾': [97, 99.5], '解码': [92, 96], '封装': [96, 99], '完成': [100, 100],
+};
+
+const STATS_PATH = STATS_FILE;
+let STATS = (() => {
+  try { return readJson(STATS_PATH); } catch (_) { return {}; }
+})();
+function saveStats() {
+  try { fs.writeFileSync(STATS_PATH, JSON.stringify(STATS, null, 1)); } catch (_) { /* ignore */ }
+}
+
+function argOf(args, name) {
+  const i = args.indexOf('--' + name);
+  return i >= 0 ? args[i + 1] : null;
+}
+
+function computeProgress(job) {
+  const m = job.meta;
+  const elapsed = (job.endedAt || Date.now()) - job.startedAt;
+  const est = Math.max(2000, m.estimateMs || 15000);
+  const steps = m.steps || 8;
+  const per = m.msPerStep || 450;
+
+  // Sampling starts right after the text encoder is evicted / the VAE loads;
+  // tela prints no per-step line, so the step counter is interpolated from the
+  // learned ms-per-step and always moves forward.
+  // tela logs nothing between the encoder eviction and the final timing line,
+  // so the VAE/eviction phase is really "sampling" once the clock started.
+  if (job.status === 'running' && m.sampleStart &&
+      ['采样', 'VAE', '释放编码器', '缓存'].indexOf(m.rawStage) >= 0) {
+    m.stage = '采样';
+  }
+
+  if (job.status !== 'running') {
+    m.stepText = '';
+  } else if (m.stage === '采样' && m.sampleStart) {
+    const f = Math.max(0, Math.min(0.999, (Date.now() - m.sampleStart) / Math.max(150, per * steps)));
+    const done = Math.max(1, Math.min(steps, Math.floor(f * steps) + 1));
+    m.stepText = '采样 ' + done + '/' + steps + ' 步';
+    m.sampleFrac = f;
+  } else if (m.stage === '文本编码') {
+    m.stepText = '编码提示词';
+  } else if (m.stage === '加载权重' || m.stage === '加载 DiT' || m.stage === '初始化') {
+    m.stepText = '载入模型';
+  } else {
+    m.stepText = '';
+  }
+
+  // Time-based curve, floored by the phase the log has proven, so the bar keeps
+  // moving even when tela is silent for many seconds during sampling.
+  const band = PHASE_BANDS[m.stage] || [0, 0];
+  let pct = Math.max((elapsed / est) * 100, band[0]);
+  if (job.status === 'done') pct = 100;
+  else if (job.status === 'failed') pct = Math.min(Math.max(pct, band[0]), 99);
+  else pct = Math.min(pct, 99);
+  m.percent = Math.max(0, Math.min(100, pct));
+  m.etaMs = job.status === 'running' ? Math.max(0, est - elapsed) : 0;
+}
+
+
+function noteProgress(line) {
+  const m = job.meta;
+  const prevStage = m.stage;
+  for (const [re, label] of STAGE_RULES) {
+    if (re.test(line)) { m.stage = label; break; }
+  }
+  m.rawStage = m.stage;
+  if (!m.sampleStart && (m.stage === '采样' || m.stage === '释放编码器' || m.stage === 'VAE')) {
+    m.sampleStart = Date.now();
+    // Nothing is logged between here and the final "stages ..." line, so from
+    // the engine's point of view we are sampling now.
+    m.stage = '采样';
+  }
+  // sampling progress: "step 12/25", "i=2/5", "window 1/3"
+  let p = line.match(/\bstep\s+(\d+)\s*\/\s*(\d+)/i);
+  if (!p) p = line.match(/\bi\s*=\s*(\d+)\s*\/\s*(\d+)/);
+  if (!p) p = line.match(/\bwindow\s+(\d+)\s*\/\s*(\d+)/i);
+  if (p) {
+    const done = parseInt(p[1], 10), total = parseInt(p[2], 10);
+    if (total > 0) {
+      m.unit = { done, total };
+      m.percent = Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+    }
+  }
+  const q = line.match(/(\d{1,3}(?:\.\d+)?)\s*%/);
+  if (q) {
+    const v = parseFloat(q[1]);
+    if (v >= 0 && v <= 100) { m.percent = Math.round(v); m.unit = null; }
+  }
+  const mm = line.match(/^model (\w+)=(.+?)\s+\[(\w+)\]$/);
+  if (mm) { (m.models = m.models || {})[mm[1]] = { file: path.basename(mm[2]), via: mm[3] }; }
+  const rl = line.match(/^render\s+(.+)$/);
+  if (rl) m.summary = rl[1].trim();
+  const st = line.match(/^stages\s+(.+)$/);
+  if (st) {
+    m.stages = {};
+    for (const kv of st[1].split(/\s+/)) {
+      const kvm = kv.match(/^([a-z_]+)=(-?[\d.]+)$/);
+      if (kvm) m.stages[kvm[1]] = parseFloat(kvm[2]);
+    }
+  }
+  if (/^tela: /i.test(line)) m.error = line.replace(/^tela:\s*/i, '');
+}
+
+function onLine(line) {
+  const text = clean(line);
+  if (!text.trim()) return;
+  job.log.push(text);
+  if (job.log.length > 6000) job.log.splice(0, job.log.length - 6000);
+  try { fs.appendFileSync(job.logPath, text + '\n'); } catch (_) { /* ignore */ }
+  if (job.kind === 'render') noteProgress(text);
+  broadcast({ t: 'log', id: job.id, line: text });
+}
+
+function startJob(kind, label, exe, args, meta) {
+  if (job && job.status === 'running') throw new Error('already running');
+  const id = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
+  const logPath = path.join(LOGS, kind + '-' + id + '.log');
+  fs.writeFileSync(logPath, '');
+  job = {
+    id, kind, label, args, logPath, log: [],
+    child: null, startedAt: Date.now(), endedAt: null, status: 'running', exitCode: null,
+    meta: Object.assign({ stage: '启动', percent: 0, models: {}, stages: null, summary: null, error: null, output: null }, meta || {}),
+  };
+  let child;
+  try {
+    child = spawn(exe, args, { cwd: ENV.root || APP_DIR, env: childEnv(), windowsHide: true });
+  } catch (e) {
+    job.status = 'failed'; job.meta.error = String(e && e.message || e); job.endedAt = Date.now();
+    broadcast({ t: 'state', job: snapJob() });
+    throw e;
+  }
+  job.child = child;
+  job.tempName = (meta && meta.tempName) || null;
+  job.outName = (meta && meta.outputName) || null;
+  // sampling-rate bookkeeping: every render teaches the estimator how fast this
+  // shape samples, so the progress bar can interpolate instead of sitting still.
+  const steps = Number(argOf(args, 'steps') || 8);
+  const frames = Number(argOf(args, 'frames') || 1);
+  const sizeKey = (argOf(args, 'size') || (argOf(args, 'width') || '0') + 'x' + (argOf(args, 'height') || '0'));
+  job.meta.steps = steps;
+  job.meta.frames = frames;
+  job.meta.sizeKey = sizeKey;
+  // Per-step cost scales with pixels x frames (measured here: 0.26 MP x 56 f ->
+  // ~1.16 s/step, 0.92 MP x 73 f -> ~6.6 s/step), so the prior is a global
+  // ms-per-pixel-frame rate that every finished render refines.
+  const px = (() => {
+    const hit = /^(\d+)x(\d+)$/.exec(sizeKey || '');
+    if (hit) return Number(hit[1]) * Number(hit[2]);
+    return (parseFloat(sizeKey || '0.92') || 0.92) * 1e6;
+  })();
+  job.meta.px = px;
+  job.statsKey = 'rate|' + sizeKey + '|' + frames;
+  job.meta.msPerStep = Math.max(200, Math.min(20000,
+    Math.round((STATS.pxrate || 8.5e-5) * px * Math.max(1, frames))));
+  job.meta.estimateMs = 5000 + 2500 + steps * job.meta.msPerStep + (frames > 1 ? frames * 70 : 400);
+  const ticker = setInterval(() => {
+    if (!job || job.status !== 'running') { clearInterval(ticker); return; }
+    broadcast({ t: 'state', job: snapJob() });
+  }, 500);
+  console.error('[job] ' + kind + ' ' + label + ' (pid ' + child.pid + ')');
+  let buf = '';
+  const feed = (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      onLine(line);
+    }
+    if (buf.length > 4000) { onLine(buf); buf = ''; }
+  };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', feed);
+  child.stderr.on('data', feed);
+  child.on('error', (e) => { onLine('tela: ' + (e && e.message || e)); });
+  child.on('close', (code) => {
+    if (buf.trim()) onLine(buf);
+    buf = '';
+    clearInterval(ticker);
+    job.exitCode = code;
+    job.status = code === 0 ? 'done' : 'failed';
+    job.endedAt = Date.now();
+    if (job.kind === 'render' && code === 0 && job.meta.stages && job.meta.stages.sample_ms && steps > 0) {
+      const per = job.meta.stages.sample_ms / steps;
+      const prev = STATS[job.statsKey];
+      STATS[job.statsKey] = prev ? Math.round(prev * 0.5 + per * 0.5) : Math.round(per);
+      saveStats();
+    }
+    if (job.kind === 'render') {
+      job.meta.percent = code === 0 ? 100 : job.meta.percent;
+      job.meta.stage = code === 0 ? '完成' : '失败';
+      if (code === 0 && job.tempName && job.tempName !== job.outName) {
+        try {
+          const from = path.join(OUTPUTS, job.tempName);
+          let to = path.join(OUTPUTS, job.outName);
+          let n = 1;
+          while (fs.existsSync(to)) {
+            const ext = path.extname(job.outName);
+            to = path.join(OUTPUTS, path.basename(job.outName, ext) + '_' + String(n++).padStart(5, '0') + ext);
+          }
+          if (fs.existsSync(from)) fs.renameSync(from, to);
+        } catch (_) { /* keep the ascii name */ }
+      }
+      job.meta.output = findNewestOutput(job.startedAt);
+    } else {
+      job.meta.stage = code === 0 ? '完成' : '失败';
+    }
+    broadcast({ t: 'done', job: snapJob() });
+  });
+  broadcast({ t: 'state', job: snapJob() });
+  return job;
+}
+
+function stopJob() {
+  if (!job || job.status !== 'running') return false;
+  const child = job.child;
+  try {
+    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+  } catch (_) { /* ignore */ }
+  job.status = 'cancelled';
+  job.meta.stage = '已停止';
+  job.endedAt = Date.now();
+  broadcast({ t: 'done', job: snapJob() });
+  return true;
+}
+
+function findNewestOutput(since) {
+  const sinceMs = since - 2000;
+  let best = null;
+  for (const e of fs.readdirSync(OUTPUTS, { withFileTypes: true })) {
+    if (!e.isFile()) continue;
+    const full = path.join(OUTPUTS, e.name);
+    const st = fs.statSync(full);
+    if (st.mtimeMs < sinceMs) continue;
+    if (!best || st.mtimeMs > best.mtimeMs) best = { name: e.name, size: st.size, mtimeMs: st.mtimeMs };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- helpers
+function readText(p) {
+  try { return fs.readFileSync(p, 'utf8'); } catch (_) { return null; }
+}
+
+function currentVersion() {
+  const vt = readText(path.join(CURRENT, 'VERSION.txt'));
+  if (vt) {
+    const m = vt.match(/^version=(.+)$/m);
+    if (m) return m[1].trim();
+  }
+  try {
+    const link = fs.readlinkSync(CURRENT);
+    return path.basename(link).replace(/^v/, '');
+  } catch (_) { return '?'; }
+}
+
+function listVersions() {
+  const out = [];
+  try {
+    for (const e of fs.readdirSync(VERSIONS, { withFileTypes: true })) {
+      if (!e.isDirectory() || !/^v/.test(e.name) || /\.staging$/.test(e.name)) continue;
+      let vt = null;
+      const raw = readText(path.join(VERSIONS, e.name, 'VERSION.txt'));
+      if (raw) {
+        const cuda = (raw.match(/^cuda=(.+)$/m) || [])[1];
+        const installed = (raw.match(/^installed=(.+)$/m) || [])[1];
+        vt = { cuda: cuda ? cuda.trim() : null, installed: installed ? installed.trim() : null };
+      }
+      out.push({ name: e.name, dir: path.join(VERSIONS, e.name), meta: vt });
+    }
+  } catch (_) { /* none */ }
+  out.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  const cur = currentVersion();
+  return out.map((v) => ({ name: v.name, meta: v.meta, current: v.name.replace(/^v/, '') === cur }));
+}
+
+function listDir(dir, extRe, base) {
+  const out = [];
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isFile() || !extRe.test(e.name)) continue;
+      const st = fs.statSync(path.join(dir, e.name));
+      out.push({ name: e.name, rel: base + '/' + e.name, size: st.size, mtimeMs: st.mtimeMs });
+    }
+  } catch (_) { /* missing dir */ }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function modelsSnapshot() {
+  const r = {};
+  r.diffusion_models = listDir(path.join(MODELS, 'diffusion_models'), /\.safetensors$/i, 'diffusion_models');
+  r.vae = listDir(path.join(MODELS, 'vae'), /\.safetensors$/i, 'vae');
+  r.text_encoders = listDir(path.join(MODELS, 'text_encoders'), /\.safetensors$/i, 'text_encoders');
+  r.loras = listDir(path.join(MODELS, 'loras'), /\.safetensors$/i, 'loras');
+  r.refmods = listDir(path.join(MODELS, 'refmods'), /\.safetensors$/i, 'refmods');
+  try {
+    r.presets = fs.readdirSync(path.join(CURRENT, 'presets')).filter((f) => f.endsWith('.txt'));
+  } catch (_) { r.presets = []; }
+  const te = r.text_encoders.find((x) => /^qwen3vl_32b_minimax_h3_int4\.safetensors$/i.test(x.name));
+  r.encoder = {
+    int4: !!te,
+    nvfp4: r.text_encoders.some((x) => /nvfp4/i.test(x.name)),
+    note: te ? 'INT4 (W4A8) 文本编码器就位' : '缺少 INT4 文本编码器，将回退到 NVFP4/INT8',
+  };
+  return r;
+}
+
+function envSnapshot() {
+  return {
+    root: ENV.root || '',
+    exe: TELA || '',
+    found: !!TELA,
+    models: MODELS,
+    outputs: OUTPUTS,
+    configFile: CONFIG_FILE,
+    hasUpdateScript: isFile(UPDATE_PS1),
+    candidates: (ENV.candidates || []),
+  };
+}
+
+// Which generation modes this machine can actually run. The checkpoints carry
+// their task in the name (ref2va / fl2va / image) and a friend may only have
+// downloaded the Ref2VA family, so the UI greys out what is missing instead of
+// failing at render time.
+function modesSnapshot() {
+  const m = modelsSnapshot();
+  const pick = (re) => (m.diffusion_models || []).filter((f) => re.test(f.name)).map((f) => f.name);
+  const ref = pick(/ref2va|r2v/i);
+  const fl2v = pick(/fl2va|fl2v/i);
+  const image = pick(/image/i);
+  const hasVae = (m.vae || []).length > 0;
+  const hasText = (m.text_encoders || []).length > 0;
+  const common = !hasVae ? '缺少 VAE 权重' : !hasText ? '缺少文本编码器' : '';
+  const mk = (id, label, list, extra) => ({
+    id, label,
+    ckpt: (list && list[0]) || '',
+    ready: !common && !!(list && list.length),
+    reason: common || (list && list.length ? '' : '缺少对应 DiT 权重'),
+    ...extra,
+  });
+  return [
+    mk('t2v', '文生视频', fl2v),
+    mk('i2v', '图生视频', fl2v),
+    mk('flf2v', '首尾帧', fl2v),
+    mk('ref2va', '参考图生视频', ref),
+    mk('refv2v', '参考视频生视频', ref),
+    mk('still', '生成图像', image),
+    mk('r2i', '参考转图', image),
+  ];
+}
+
+// ------------------------------------------------------------- self update
+// Notepad and PowerShell love to write UTF-8 BOMs; JSON.parse does not.
+function readJson(file) {
+  const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  return JSON.parse(raw);
+}
+
+function readSelf() {
+  try { return readJson(SELF_FILE) || {}; } catch (_) { return {}; }
+}
+
+function selfUpdateState() {
+  const me = readSelf();
+  return {
+    version: me.version || '0.0.0',
+    repo: CONFIG.updateRepo || me.repo || '',
+    branch: CONFIG.updateBranch || me.branch || 'main',
+    source: CONFIG.updateSource || me.source || '',
+    configured: !!(CONFIG.updateRepo || CONFIG.updateSource || me.repo || me.source),
+    latest: me.latest || '',
+    updateAvailable: !!me.updateAvailable,
+    checkedAt: me.checkedAt || '',
+    canRestart: true,
+  };
+}
+
+function updateBase(me) {
+  if (me.source) return me.source;                       // local folder (testing)
+  if (me.repo) return 'https://raw.githubusercontent.com/' + me.repo + '/' + me.branch + '/app/';
+  return '';
+}
+
+async function fetchText(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+  return r.text();
+}
+
+async function readManifest(me) {
+  const base = updateBase(me);
+  if (!base) throw new Error('未配置更新源（GitHub 仓库或本地目录）');
+  if (me.source) {
+    const p = path.join(me.source, 'manifest.json');
+    if (!isFile(p)) throw new Error('找不到 ' + p);
+    return readJson(p);
+  }
+  return JSON.parse(await fetchText(base + 'manifest.json?ts=' + Date.now()));
+}
+
+async function selfUpdate(body) {
+  const me = Object.assign(readSelf(), {
+    repo: CONFIG.updateRepo || readSelf().repo || '',
+    branch: CONFIG.updateBranch || readSelf().branch || 'main',
+    source: CONFIG.updateSource || readSelf().source || '',
+  });
+  const action = body.action || 'check';
+  try {
+    const manifest = await readManifest(me);
+    const current = me.version || '0.0.0';
+    const latest = String(manifest.version || '0.0.0');
+    const available = newer(latest, current);
+    me.latest = latest;
+    me.updateAvailable = available;
+    me.checkedAt = new Date().toISOString();
+    fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
+    if (!available || action === 'check') {
+      return { ok: true, current, latest, available, files: manifest.files || {}, applied: [] };
+    }
+    const base = updateBase(me);
+    const applied = [];
+    for (const [name, sha] of Object.entries(manifest.files || {})) {
+      if (!/^[\w.-]+$/.test(name)) continue;
+      const dest = path.join(APP_DIR, name);
+      let buf;
+      if (me.source) buf = fs.readFileSync(path.join(me.source, name));
+      else buf = Buffer.from(await (await fetch(base + name + '?ts=' + Date.now())).arrayBuffer());
+      const got = crypto.createHash('sha256').update(buf).digest('hex');
+      if (sha && got !== sha) throw new Error(name + ' 校验失败');
+      fs.writeFileSync(dest + '.new', buf);
+      applied.push({ name, bytes: buf.length });
+    }
+    // Swap only after every file has been fetched and verified.
+    for (const a of applied) {
+      fs.renameSync(path.join(APP_DIR, a.name + '.new'), path.join(APP_DIR, a.name));
+    }
+    me.version = latest;
+    me.updateAvailable = false;
+    fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
+    setTimeout(() => { try { process.exit(42); } catch (_) {} }, 400);
+    return { ok: true, current, latest, available: true, applied, restarting: true };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+function broadcastState() {
+  broadcast({ t: 'state', state: { env: envSnapshot(), models: modelsSnapshot(), modes: modesSnapshot() } });
+}
+
+function outputsSnapshot() {
+  const out = [];
+  try {
+    for (const e of fs.readdirSync(OUTPUTS, { withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      if (!/\.(png|jpe?g|webp|mp4|webm|wav|mp3)$/i.test(e.name)) continue;
+      const st = fs.statSync(path.join(OUTPUTS, e.name));
+      out.push({
+        name: e.name, size: st.size, mtimeMs: st.mtimeMs,
+        kind: /\.(png|jpe?g|webp)$/i.test(e.name) ? 'image'
+          : /\.(wav|mp3)$/i.test(e.name) ? 'audio' : 'video',
+      });
+    }
+  } catch (_) { /* none */ }
+  out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return out;
+}
+
+function runCapture(exe, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let out = '', err = '', done = false;
+    let child;
+    try { child = spawn(exe, args, { cwd: ENV.root || APP_DIR, env: childEnv(), windowsHide: true }); }
+    catch (e) { return resolve({ code: -1, out: '', err: String(e && e.message || e) }); }
+    const timer = setTimeout(() => { try { child.kill(); } catch (_) {} }, timeoutMs || 60000);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); resolve({ code: -1, out, err: err + String(e && e.message || e) }); } });
+    child.on('close', (code) => { if (!done) { done = true; clearTimeout(timer); resolve({ code, out, err }); } });
+  });
+}
+
+// ---------------------------------------------------------------- render args
+// Tela only renders frame counts on the 17k+5 grid (it silently rounds anything
+// else, e.g. 48 -> 56), so an integer number of seconds has to be snapped onto
+// that grid and the UI reports the duration it will really get.
+function snapFrames(target) {
+  const t = Math.max(22, Math.round(Number(target) || 0));
+  const k = Math.max(1, Math.round((t - 5) / 17));
+  return 17 * k + 5;
+}
+
+// Canvas dimensions must be a multiple of 32; 1080 becomes 1088.
+function snap32(v) {
+  const n = Math.round(Number(v) / 32) * 32;
+  return n >= 64 ? n : 64;
+}
+
+// Windows rejects \ / : * ? " < > | in file names; tela would fail to create
+// the output instead of telling us why.
+function sanitizeName(name) {
+  const cleaned = String(name).replace(/[\\/:*?"<>|]+/g, '_').replace(/^\.+/, '').trim();
+  return cleaned || 'output';
+}
+
+function buildRenderArgs(f) {
+  const args = ['render'];
+  const mode = f.mode || 't2v';
+  const ckpt = f.checkpoint;
+  if (!ckpt) throw new Error('请选择 DiT 权重');
+  const isImage = mode === 'still' || mode === 'r2i';
+  args.push('--checkpoint', ckpt);
+
+  const ditQ = f.quantDit || (/int4/i.test(ckpt) ? 'w4a8' : 'int8');
+  args.push('--quant', 'dit=' + ditQ);
+  if (f.vaeDec) args.push('--quant', 'vae-video-dec=' + f.vaeDec);
+  if (f.preset) args.push('--preset', f.preset);
+
+  const prompt = (f.prompt || '').trim();
+  if (!prompt) throw new Error('提示词不能为空');
+  args.push('--prompt', promptArg(prompt, 'pos'));
+  if (f.negative && Number(f.cfg) > 1) args.push('--prompt-neg', promptArg(f.negative, 'neg'));
+
+  if (f.width && f.height) {
+    args.push('--width', String(snap32(f.width)), '--height', String(snap32(f.height)));
+  } else if (f.size) {
+    args.push('--size', f.size);
+  }
+
+  let frames;
+  if (isImage) frames = 1;
+  else if (Number(f.seconds) > 0) frames = snapFrames(24 * Number(f.seconds));
+  else frames = Number(f.frames || 5);
+  args.push('--frames', String(frames));
+  if (f.fps) args.push('--fps', String(f.fps));
+  if (f.steps) args.push('--steps', String(f.steps));
+  if (f.sampler && f.sampler !== 'auto') args.push('--sampler', f.sampler);
+  if (f.cfg) args.push('--cfg', String(f.cfg));
+  if (f.shift) args.push('--shift', String(f.shift));
+  args.push('--seed', String(f.seed === '' || f.seed == null ? -1 : f.seed));
+
+  // :fold cannot apply to a self-contained INT4/NVFP4 checkpoint; :branch is the
+  // supported path there (the engine rejects it otherwise).
+  const quantized = /(int4|nvfp4)/i.test(ckpt);
+  const loras = Array.isArray(f.loras) ? f.loras.filter((l) => l && l.name) : [];
+  if (loras.length === 0) args.push('--lora', 'none');
+  for (const l of loras) {
+    const strength = l.strength === '' || l.strength == null ? 1 : Number(l.strength);
+    const how = l.how || (quantized ? 'branch' : 'fold');
+    args.push('--lora', l.name + ':' + strength + ':' + how);
+  }
+
+  if (!isImage && f.audio) args.push('--audio', f.audio);
+
+  const refs = Array.isArray(f.refs) ? f.refs.filter((r) => r && r.path) : [];
+  for (const r of refs) args.push('--ref', pathArg(r.path) + (r.size ? ':' + r.size : ''));
+  if (f.firstFrame) args.push('--first-frame', pathArg(f.firstFrame));
+  if (f.lastFrame) args.push('--last-frame', pathArg(f.lastFrame));
+  if (f.refmod) args.push('--refmod', /[\\/]/.test(f.refmod) ? pathArg(f.refmod) : f.refmod);
+  if (f.refTokens && f.refTokens !== 'full') args.push('--ref-tokens', f.refTokens);
+
+  if (f.canvas) args.push('--canvas', pathArg(f.canvas));
+  if (f.mask) args.push('--mask', pathArg(f.mask));
+  if (f.denoise != null && f.denoise !== '') args.push('--denoise', String(f.denoise));
+  if (f.facefix) args.push('--facefix');
+
+  if (f.vram) args.push('--vram-budget', f.vram);
+  if (f.gpuLimit) args.push('--gpu-limit', f.gpuLimit);
+  if (f.cudaGraph && f.cudaGraph !== 'auto') args.push('--cuda-graph', f.cudaGraph);
+  if (f.qkvChunk) args.push('--qkv-chunk', f.qkvChunk);
+  if (f.crf) args.push('--crf', String(f.crf));
+  if (f.pixFmt) args.push('--pix-fmt', f.pixFmt);
+  if (f.windowFrames) args.push('--window-frames', String(f.windowFrames));
+  if (f.windowOverlap) args.push('--window-overlap', String(f.windowOverlap));
+  if (f.windowBlend) args.push('--window-blend', f.windowBlend);
+
+  args.push('--preview', f.preview ? 'on' : 'off');
+
+  const ext = isImage ? '.png' : '.mp4';
+  const d = new Date();
+  const p2 = (x) => String(x).padStart(2, '0');
+  const stamp = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-'
+    + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+  const seedTag = (f.seed === '' || f.seed == null || Number(f.seed) < 0) ? 'rnd' : String(f.seed);
+  const wanted = sanitizeName(((f.outName || '').trim()) || ('tela-' + stamp + '-s' + seedTag + ext));
+  // the engine receives -o through the same ANSI argv, so a Chinese file name
+  // has to be written under an ASCII alias and renamed once the render lands.
+  const ascii = NONASCII.test(wanted)
+    ? 'tela-' + stamp + '-s' + seedTag + '-' + crypto.createHash('sha1').update(wanted, 'utf8').digest('hex').slice(0, 6) + ext
+    : wanted;
+  args.push('-o', path.join(OUTPUTS, ascii));
+  return { args, outName: wanted, tempName: ascii };
+}
+
+// ---------------------------------------------------------------- http
+function json(res, code, body) {
+  const s = JSON.stringify(body);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(s) });
+  res.end(s);
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > (limit || 64 * 1024 * 1024)) { reject(new Error('body too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function serveFile(req, res, file) {
+  let st;
+  try { st = fs.statSync(file); } catch (_) { res.writeHead(404); res.end('not found'); return; }
+  if (!st.isFile()) { res.writeHead(404); res.end('not found'); return; }
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const range = req.headers.range;
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      const start = m[1] ? parseInt(m[1], 10) : 0;
+      const end = m[2] ? parseInt(m[2], 10) : st.size - 1;
+      if (start >= st.size || end >= st.size || start > end) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + st.size });
+        res.end();
+        return;
+      }
+      res.writeHead(206, {
+        'Content-Type': type, 'Content-Length': end - start + 1,
+        'Content-Range': 'bytes ' + start + '-' + end + '/' + st.size,
+        'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+      });
+      fs.createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+}
+
+function safeUnder(base, p) {
+  const full = path.resolve(base, p);
+  const rel = path.relative(base, full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return full;
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://127.0.0.1');
+  const p = u.pathname;
+  try {
+    if (p === '/' || p === '/index.html') return serveFile(req, res, path.join(__dirname, 'index.html'));
+    if (p === '/app.css') return serveFile(req, res, path.join(__dirname, 'app.css'));
+    if (p === '/app.js') return serveFile(req, res, path.join(__dirname, 'app.js'));
+    // assets shipped next to the sources (intro video, icons, …)
+    if (/\.(mp4|webm|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(p) && !p.includes('..')) {
+      const asset = path.join(__dirname, path.basename(p));
+      if (fs.existsSync(asset)) return serveFile(req, res, asset);
+    }
+
+    if (p === '/api/state') {
+      return json(res, 200, {
+        version: currentVersion(),
+        versions: listVersions(),
+        models: modelsSnapshot(),
+        modes: modesSnapshot(),
+        env: envSnapshot(),
+        selfUpdate: selfUpdateState(),
+        outputs: outputsSnapshot().slice(0, 200),
+        job: snapJob(),
+        perf: perfSnapshot(),
+        running: !!(job && job.status === 'running'),
+      });
+    }
+
+    if (p === '/api/config' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      for (const k of ['telaRoot', 'models', 'outputs']) {
+        if (typeof body[k] === 'string' && body[k].trim()) {
+          const val = body[k].trim();
+          if (!isDir(val) && !isFile(val)) return json(res, 400, { error: '路径不存在：' + val });
+          CONFIG[k] = val;
+        }
+      }
+      if (body.autodetect) { delete CONFIG.telaRoot; delete CONFIG.models; }
+      saveConfig();
+      resolveEnv();
+      if (TELA) { ENV.version = currentVersion(); }
+      broadcastState();
+      return json(res, 200, { env: envSnapshot(), models: modelsSnapshot(), modes: modesSnapshot() });
+    }
+
+    if (p === '/api/discover' && req.method === 'POST') {
+      delete CONFIG.telaRoot;
+      resolveEnv();
+      broadcastState();
+      return json(res, 200, { env: envSnapshot(), models: modelsSnapshot(), modes: modesSnapshot() });
+    }
+
+    if (p === '/api/self-update' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      return json(res, 200, await selfUpdate(body));
+    }
+
+
+    if (p === '/api/doctor') {
+      const r = await runCapture(TELA, ['doctor'], 90000);
+      return json(res, 200, { code: r.code, text: (r.out + r.err).replace(/\r/g, '') });
+    }
+
+    if (p === '/api/stream') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write('retry: 2000\n\n');
+      clients.add(res);
+      if (job) {
+        send(res, { t: 'state', job: snapJob() });
+        for (const line of job.log.slice(-400)) send(res, { t: 'log', id: job.id, line });
+      }
+      const hb = setInterval(() => { try { res.write(': hb\n\n'); } catch (_) {} }, 15000);
+      req.on('close', () => { clearInterval(hb); clients.delete(res); });
+      return;
+    }
+
+    if (p === '/api/run' && req.method === 'POST') {
+      if (job && job.status === 'running') return json(res, 409, { error: '已有任务在运行' });
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      let built;
+      try { built = buildRenderArgs(body); }
+      catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+      startJob('render', built.outName, TELA, built.args, { outputName: built.outName, tempName: built.tempName });
+      return json(res, 200, { job: snapJob() });
+    }
+
+    if (p === '/api/preview-args' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      try {
+        const built = buildRenderArgs(body);
+        return json(res, 200, {
+          args: built.args, outName: built.outName,
+          frames: Number(argOf(built.args, 'frames') || 0),
+          width: argOf(built.args, 'width'), height: argOf(built.args, 'height'),
+          size: argOf(built.args, 'size'),
+        });
+      } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+    }
+
+    if (p === '/api/cancel' && req.method === 'POST') {
+      return json(res, 200, { stopped: stopJob() });
+    }
+
+    if (p === '/api/update' && req.method === 'POST') {
+      if (job && job.status === 'running') return json(res, 409, { error: '已有任务在运行' });
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const action = body.action === 'run' ? 'run' : 'check';
+      const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE_PS1];
+      // Portable UI: the tela runtime may live outside this folder, so tell the
+      // script where it is instead of letting it guess from its own location.
+      if (RUNTIME && path.dirname(RUNTIME) !== APP_DIR) args.push('-RuntimeRoot', RUNTIME);
+      if (action === 'check') args.push('-Check');
+      if (body.force) args.push('-Force');
+      if (body.keep) args.push('-Keep', String(body.keep));
+      startJob('update', action === 'check' ? '检查更新' : '升级', 'powershell.exe', args, { action });
+      return json(res, 200, { job: snapJob() });
+    }
+
+    if (p === '/api/select-dir' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const target = body.file ? path.join(OUTPUTS, path.basename(body.file)) : OUTPUTS;
+      execFile('explorer.exe', ['/select,', target], () => {});
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === '/api/reveal' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const map = { outputs: OUTPUTS, models: MODELS, inputs: INPUTS, runtime: RUNTIME, logs: LOGS };
+      const dir = map[body.which] || OUTPUTS;
+      execFile('explorer.exe', [dir], () => {});
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === '/api/upload' && req.method === 'POST') {
+      const name = path.basename(u.searchParams.get('name') || 'upload.bin');
+      const data = await readBody(req);
+      fs.writeFileSync(path.join(INPUTS, name), data);
+      return json(res, 200, { path: path.join(INPUTS, name), name, size: data.length });
+    }
+
+    if (p === '/api/file') {
+      const rel = u.searchParams.get('p') || '';
+      const full = safeUnder(RUNTIME, rel);
+      if (!full) return json(res, 400, { error: 'bad path' });
+      return serveFile(req, res, full);
+    }
+
+    if (p === '/api/delete' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const full = safeUnder(OUTPUTS, path.basename(body.file || ''));
+      if (!full) return json(res, 400, { error: 'bad path' });
+      try { fs.unlinkSync(full); return json(res, 200, { ok: true }); }
+      catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+  } catch (e) {
+    try { json(res, 500, { error: String(e && e.message || e) }); } catch (_) { /* headers sent */ }
+  }
+});
+
+function openBrowser(url) {
+  execFile('cmd.exe', ['/c', 'start', '', url], { windowsVerbatimArguments: true }, () => {});
+}
+
+const portArg = process.argv.find((a) => /^--port=\d+$/.test(a));
+const wantPort = parseInt(process.env.TELA_UI_PORT || (portArg ? portArg.split('=')[1] : '7788'), 10);
+const shouldOpen = (process.argv.includes('--open') || process.env.TELA_UI_OPEN === '1')
+  && process.env.TELA_UI_NO_OPEN !== '1';
+
+function listen(port, attempt) {
+  server.once('error', (e) => {
+    if (e.code === 'EADDRINUSE' && attempt < 12) listen(port + 1, attempt + 1);
+    else { console.error('server error:', e.message); process.exit(1); }
+  });
+  server.listen(port, '127.0.0.1', () => {
+    const url = 'http://127.0.0.1:' + port + '/';
+    console.log('TELA UI  ->  ' + url);
+    console.log('runtime  ->  ' + RUNTIME);
+    console.log('version  ->  v' + currentVersion());
+    if (shouldOpen) openBrowser(url);
+    setTimeout(samplePerf, 300);
+    setInterval(samplePerf, 1000);
+  });
+}
+listen(wantPort, 0);
+
+process.on('SIGINT', () => { stopJob(); process.exit(0); });
+process.on('SIGTERM', () => { stopJob(); process.exit(0); });

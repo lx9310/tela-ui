@@ -1,0 +1,1244 @@
+// TELA 控制台 - front end. Vanilla JS, no build step.
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const S = {
+  samplerTouched: false,
+  audioTouched: false,
+  version: '—',
+  models: null,
+  outputs: [],
+  job: null,
+  mode: 't2v',
+  loras: [],   // {name, strength, how}
+  refs: [],    // {kind, path, name}
+  startedAt: 0,
+  timer: null,
+  sse: null,
+  galleryFilter: 'all',
+};
+
+const RATIOS = [
+  ['16:9', 16, 9], ['9:16', 9, 16], ['1:1', 1, 1], ['4:3', 4, 3],
+  ['3:4', 3, 4], ['3:2', 3, 2], ['2:3', 2, 3], ['21:9', 21, 9],
+];
+const VIDEO_TIERS = [
+  ['0.4', '快速 · 0.4 MP'],
+  ['0.92', '标准 · 0.92 MP'],
+  ['1.6', '高清 · 1.6 MP'],
+  ['2.09', '1080P · 2.09 MP'],
+  ['custom', '自定义 W×H…'],
+];
+const IMAGE_TIERS = [
+  ['1', '1 MP'],
+  ['2', '2 MP · 推荐'],
+  ['4', '4 MP'],
+  ['16', '16 MP · 原生'],
+  ['custom', '自定义 W×H…'],
+];
+
+// tela only accepts 17k+5 frames; canvas sides must be a multiple of 32.
+function snap32(v) {
+  const n = Math.round((Number(v) || 0) / 32) * 32;
+  return n >= 64 ? n : 64;
+}
+function snapFrames(target) {
+  const t = Math.max(22, Math.round(Number(target) || 0));
+  const k = Math.max(1, Math.round((t - 5) / 17));
+  return 17 * k + 5;
+}
+
+// Keep the aspect ratio exact-ish while both sides stay on the 32 grid: the
+// width follows the requested area, the height follows the width.
+function sizeFor(rw, rh, mp) {
+  const r = rw / rh;
+  const w = snap32(Math.sqrt(mp * 1e6 * r));
+  const h = snap32(w / r);
+  return { w, h, mp: (w * h) / 1e6 };
+}
+
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.className = 'toast'; }, isErr ? 5200 : 2600);
+}
+
+function fmtBytes(n) {
+  if (!n && n !== 0) return '—';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+}
+function fmtTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return (m ? m + 'm ' : '') + String(r).padStart(m ? 2 : 1, '0') + 's';
+}
+function fmtDate(ms) {
+  const d = new Date(ms);
+  const p = (x) => String(x).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+// ------------------------------------------------------------------ api
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  const txt = await r.text();
+  let data = null;
+  try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { error: txt }; }
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
+}
+
+// ------------------------------------------------------------------ state
+async function loadState() {
+  const st = await api('/api/state');
+  S.version = st.version;
+  S.models = st.models;
+  S.modes = st.modes || [];
+  S.env = st.env || {};
+  S.outputs = st.outputs || [];
+  S.job = st.job;
+  $('badge-version').textContent = 'v' + st.version;
+  $('badge-version').className = 'badge ok';
+  const totalOut = S.outputs.reduce((a, b) => a + (b.size || 0), 0);
+  $('badge-disk').textContent = '产物 ' + S.outputs.length + ' 个 · ' + fmtBytes(totalOut);
+  $('upd-current').textContent = 'v' + st.version;
+
+  applyEnv(st.env || {});
+  applyModes(S.modes);
+  if (st.selfUpdate) applySelfUpdate(st.selfUpdate);
+  fillModels(st.models);
+  renderVersions(st.versions || []);
+  renderGallery();
+  renderRecent();
+  if (st.job) applyJob(st.job, true);
+  if (st.perf) applyPerf(st.perf);
+  updateCmdPreview();
+}
+
+// The UI is shipped on its own, so tell the user what it found (or what it is
+// missing) instead of failing at render time.
+function applyEnv(env) {
+  S.env = env;
+  const bar = $('env-banner');
+  if (!bar) return;
+  if (!env.found) {
+    bar.className = 'banner bad';
+    bar.innerHTML = '<b>没有找到 tela 运行目录</b>'
+      + '<span class="hint">把这个界面文件夹放进 tela 目录也能自动识别，或手动指定：</span>'
+      + '<input id="rootInput" placeholder="C:\\path\\to\\Tela" style="flex:1;min-width:260px">'
+      + '<button class="btn" id="btn-root">指定目录</button>'
+      + '<button class="btn" id="btn-redetect">重新扫描</button>';
+    $('btn-root').onclick = async () => {
+      const r = await api('/api/config', { method: 'POST', body: { telaRoot: $('rootInput').value.trim() } });
+      if (r.error) return toast(r.error);
+      toast('已切换 tela 目录'); loadState();
+    };
+    $('btn-redetect').onclick = async () => {
+      await api('/api/discover', { method: 'POST', body: {} });
+      toast('已重新扫描'); loadState();
+    };
+    bar.classList.remove('hidden');
+    return;
+  }
+  const parts = ['<span class="dot ok"></span>'];
+  parts.push('tela <code>' + esc(env.exe.replace(/\\bin\\tela\.exe$/i, '')) + '</code>');
+  parts.push('模型 <code>' + esc(env.models) + '</code>');
+  if (!env.hasUpdateScript) parts.push('<span class="warn">未找到 update.ps1（升级功能不可用）</span>');
+  bar.className = 'banner ok';
+  bar.innerHTML = parts.join(' <span class="sep">·</span> ');
+  bar.classList.remove('hidden');
+}
+
+// A friend may only have downloaded the Ref2VA family; grey out what cannot run.
+function applyModes(modes) {
+  for (const b of $('modes').children) {
+    const m = modes.find((x) => x.id === b.dataset.mode);
+    const ok = !m || m.ready;
+    b.classList.toggle('disabled', !ok);
+    b.title = ok ? '' : (m.reason || '缺少权重');
+  }
+  if (modes.length && !modes.every((m) => m.ready)) {
+    const bad = modes.filter((m) => !m.ready).map((m) => m.label);
+    const el = $('mode-note');
+    if (el) { el.textContent = '不可用：' + bad.join('、'); el.classList.remove('hidden'); }
+  }
+}
+
+function applySelfUpdate(su) {
+  S.self = su;
+  const el = $('self-version');
+  const note = $('self-note');
+  if (el) el.textContent = '界面 v' + (su.version || '0.0.0');
+  if (note) {
+    if (!su.configured) {
+      note.className = 'hint warn';
+      note.textContent = '未配置更新源：在 app\\version.json 里填 repo（GitHub owner/name）后即可自动更新界面源码。';
+    } else if (su.updateAvailable) {
+      note.className = 'hint ok';
+      note.textContent = '发现新版本 v' + su.latest + '，点“更新界面”即可拉取。';
+    } else {
+      note.className = 'hint';
+      note.textContent = '已是最新（' + (su.repo || su.source) + ' · ' + (su.branch || 'main') + '）';
+    }
+  }
+}
+
+function fillModels(m) {
+  // checkpoint select, grouped
+  const sel = $('checkpoint');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  const groups = [
+    ['视频 · FL2VA (文/首帧)', m.diffusion_models.filter((x) => /fl2/i.test(x.name))],
+    ['视频 · Ref2VA (参考图)', m.diffusion_models.filter((x) => /ref2/i.test(x.name))],
+    ['图像 · Image', m.diffusion_models.filter((x) => /image/i.test(x.name))],
+    ['其它', m.diffusion_models.filter((x) => !/fl2|ref2|image/i.test(x.name))],
+  ];
+  for (const [label, list] of groups) {
+    if (!list.length) continue;
+    const og = document.createElement('optgroup');
+    og.label = label;
+    for (const it of list) {
+      const o = document.createElement('option');
+      o.value = it.name;
+      o.textContent = it.name.replace(/\.safetensors$/i, '') + '  ·  ' + fmtBytes(it.size);
+      og.appendChild(o);
+    }
+    sel.appendChild(og);
+  }
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  else pickDefaultCheckpoint();
+
+  // lora select (H3-relevant first)
+  const lp = $('loraPick');
+  const lprev = lp.value;
+  lp.innerHTML = '';
+  const rel = (n) => /minimax|h3|MMH3/i.test(n);
+  const sorted = m.loras.slice().sort((a, b) => (rel(b.name) ? 1 : 0) - (rel(a.name) ? 1 : 0));
+  for (const it of sorted) {
+    const o = document.createElement('option');
+    o.value = it.name;
+    o.textContent = (rel(it.name) ? '★ ' : '') + it.name.replace(/\.safetensors$/i, '');
+    lp.appendChild(o);
+  }
+  if (lprev && [...lp.options].some((o) => o.value === lprev)) lp.value = lprev;
+
+  renderModelGrid(m);
+  renderModelWarning(m);
+}
+
+function pickDefaultCheckpoint() {
+  const list = S.models ? S.models.diffusion_models : [];
+  const want = {
+    t2v: /fl2va/i, i2v: /fl2va/i, flf2v: /fl2va/i,
+    ref2va: /ref2va/i, refv2v: /ref2va/i, r2i: /ref2va/i, still: /image/i,
+  }[S.mode] || /fl2va/i;
+  const hit = list.find((x) => want.test(x.name));
+  if (hit) $('checkpoint').value = hit.name;
+}
+
+function renderModelWarning(m) {
+  const box = $('model-warning');
+  if (!m) { box.innerHTML = ''; return; }
+  const need = ['diffusion_models', 'vae', 'text_encoders'];
+  const missing = need.filter((k) => !(m[k] && m[k].length));
+  let html = '';
+  if (!m.encoder.int4) {
+    html += '<div class="warnbox">⚠ 未找到 INT4 文本编码器 <code>qwen3vl_32b_minimax_h3_int4.safetensors</code>，'
+      + '引擎会回退到 NVFP4/INT8，首次编码会慢 6 倍以上。</div>';
+  } else {
+    html += '<div class="okbox">✓ 核心权重就位：INT4 文本编码器 + ' + m.diffusion_models.length + ' 个 DiT + '
+      + m.vae.length + ' 个 VAE。模型目录与 ComfyUI 共用（junction），不额外占空间。</div>';
+  }
+  if (missing.length) html += '<div class="warnbox">⚠ 目录为空：' + missing.join(', ') + '</div>';
+  box.innerHTML = html;
+}
+
+function renderModelGrid(m) {
+  const grid = $('model-grid');
+  if (!m) { grid.innerHTML = ''; return; }
+  const groups = [
+    ['DiT 权重', m.diffusion_models],
+    ['VAE', m.vae],
+    ['文本编码器', m.text_encoders],
+    ['LoRA', m.loras],
+    ['RefMod', m.refmods],
+  ];
+  let html = '';
+  for (const [title, list] of groups) {
+    html += '<div class="panel"><h3>' + title + ' <span class="hint">' + list.length + '</span></h3>';
+    if (!list.length) html += '<div class="hint">（空）</div>';
+    for (const it of list) {
+      html += '<div class="mrow"><span class="nm" title="' + esc(it.name) + '">' + esc(it.name.replace(/\.safetensors$/i, ''))
+        + '</span><span class="sz">' + fmtBytes(it.size) + '</span></div>';
+    }
+    html += '</div>';
+  }
+  if (m.presets && m.presets.length) {
+    html += '<div class="panel"><h3>预设 <span class="hint">' + m.presets.length + '</span></h3>';
+    for (const it of m.presets) html += '<div class="mrow"><span class="nm">' + esc(it) + '</span></div>';
+    html += '</div>';
+  }
+  grid.innerHTML = html;
+}
+
+function renderVersions(list) {
+  const box = $('versions');
+  if (!list.length) { box.innerHTML = '<div class="hint">未发现已安装版本</div>'; return; }
+  box.innerHTML = list.map((v) => {
+    const meta = v.meta || {};
+    return '<div class="vrow"><span>' + esc(v.name) + '</span>'
+      + (v.current ? '<span class="cur">● 当前</span>' : '')
+      + '<span class="meta">' + esc(meta.cuda || '') + '</span></div>';
+  }).join('');
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ------------------------------------------------------------------ mode
+function setMode(mode) {
+  S.mode = mode;
+  for (const b of $('modes').children) b.classList.toggle('on', b.dataset.mode === mode);
+  const isImage = mode === 'still' || mode === 'r2i';
+  // resolution tiers
+  const tier = $('tier');
+  const prev = tier.value;
+  tier.innerHTML = '';
+  for (const [v, label] of (isImage ? IMAGE_TIERS : VIDEO_TIERS)) {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = label;
+    tier.appendChild(o);
+  }
+  tier.value = [...tier.options].some((o) => o.value === prev) ? prev : (isImage ? '2' : '0.92');
+  if (isImage && !S.ratio) S.ratio = '1:1';
+  renderRatios();
+  toggleCustomSize();
+  // seconds & steps
+  const sec = $('seconds');
+  sec.value = isImage ? '' : (mode === 'refv2v' ? 5 : 3);
+  sec.disabled = isImage;
+  $('steps').value = isImage ? 6 : 8;
+  // audio only for video
+  $('audio').disabled = isImage;
+  // refs kind visibility
+  pickDefaultCheckpoint();
+  syncSampler();
+  syncAudio();
+  updateSecondsHint();
+  updateSizeHint();
+  updateCmdPreview();
+}
+
+// ------------------------------------------------- 采样器 / 音频 的最优默认
+const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i;
+
+function refKindOfMedia(r) {
+  if (r && r.media) return r.media;
+  return AUDIO_EXT.test((r && (r.path || r.name)) || '') ? 'audio' : 'video';
+}
+
+function samplerChoice() {
+  const ck = String($('checkpoint').value || '').toLowerCase();
+  const loras = S.loras.map((l) => String(l.name || l.path || '').toLowerCase()).join(' ');
+  if (/pi[_-]?h3/.test(ck)) return { v: 'piflow', why: 'pi-H3 蒸馏权重，官方搭配 piflow' };
+  if (/pika/.test(loras)) return { v: 'lcm', why: 'Pika 6 步蒸馏 LoRA，官方搭配 lcm' };
+  if (/turbo|8step|4step|lightx2v|distill|dmd|hyper/.test(loras)) return { v: 'euler', why: 'LightX2V / Turbo 少步蒸馏，官方搭配 euler' };
+  if (Number($('steps').value || 0) >= 20) return { v: 'euler', why: '基础 H3 多步采样，官方搭配 euler' };
+  return { v: 'euler', why: '默认 euler；当前步数偏低且没有蒸馏 LoRA，建议把步数加到 20 以上' };
+}
+
+function syncSampler() {
+  const rec = samplerChoice();
+  const sel = $('sampler');
+  if (!sel) return;
+  if (!S.samplerTouched && sel.value !== rec.v) sel.value = rec.v;
+  const hint = $('samplerHint');
+  if (hint) {
+    hint.textContent = S.samplerTouched
+      ? '手动选择 · 推荐 ' + rec.v + '（' + rec.why + '）'
+      : rec.v + '（' + rec.why + '）';
+  }
+}
+
+function audioChoice() {
+  if (isImageMode()) return { v: 'none', why: '静帧不需要声轨' };
+  const src = S.refs.filter((r) => r.kind === 'ref' && refKindOfMedia(r) !== 'image');
+  if (src.length === 1) return { v: 'forced', why: '只有一段参考视频/音频，沿用它的声轨最自然' };
+  if (src.length > 1) return { v: 'generate', why: '多段参考时引擎不允许沿用，改成生成新声轨' };
+  return { v: 'generate', why: '没有参考音轨，按提示词生成对白与音效' };
+}
+
+function syncAudio() {
+  const rec = audioChoice();
+  const sel = $('audio');
+  if (!sel) return;
+  if (!S.audioTouched && sel.value !== rec.v) sel.value = rec.v;
+  sel.disabled = isImageMode();
+  const hint = $('audioHint');
+  if (hint) {
+    hint.textContent = S.audioTouched
+      ? '手动选择 · 推荐 ' + rec.v + '（' + rec.why + '）'
+      : rec.v + '（' + rec.why + '）';
+  }
+}
+
+function renderRatios() {
+  const box = $('ratios');
+  if (!box) return;
+  const isImage = S.mode === 'still' || S.mode === 'r2i';
+  if (!S.ratio) S.ratio = isImage ? '1:1' : '16:9';
+  box.innerHTML = RATIOS.map(([label]) => '<button class="ratio' + (S.ratio === label ? ' on' : '')
+    + '" data-ratio="' + label + '">' + label + '</button>').join('');
+  for (const b of box.querySelectorAll('button')) {
+    b.onclick = () => {
+      S.ratio = b.dataset.ratio;
+      renderRatios();
+      updateSizeHint();
+      updateCmdPreview();
+    };
+  }
+}
+
+function currentRatio() {
+  const hit = RATIOS.find(([label]) => label === S.ratio) || RATIOS[0];
+  return [hit[1], hit[2]];
+}
+
+function currentTier() {
+  const isImage = S.mode === 'still' || S.mode === 'r2i';
+  const v = $('tier').value;
+  if (v === 'custom') return null;
+  return Number(v) || (isImage ? 2 : 0.92);
+}
+
+function currentSize() {
+  const tier = currentTier();
+  if (tier == null) {
+    const w = snap32($('width') && $('width').value);
+    const h = snap32($('height') && $('height').value);
+    return { w, h, mp: (w * h) / 1e6 };
+  }
+  const [rw, rh] = currentRatio();
+  return sizeFor(rw, rh, tier);
+}
+
+function toggleCustomSize() {
+  const isCustom = $('tier').value === 'custom';
+  let wrap = $('customSizeWrap');
+  if (!isCustom) { if (wrap) wrap.classList.add('hidden'); updateSizeHint(); return; }
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.id = 'customSizeWrap';
+    wrap.className = 'inline';
+    wrap.innerHTML = '<input id="width" type="number" placeholder="宽" style="width:86px">'
+      + '<span class="hint">×</span><input id="height" type="number" placeholder="高" style="width:86px">'
+      + '<span class="hint">离开自动按 32 对齐</span>';
+    $('tier').parentElement.appendChild(wrap);
+    const w = $('width'), h = $('height');
+    if (!w.value) w.value = 1280;
+    if (!h.value) h.value = 720;
+    for (const el of [w, h]) {
+      el.onchange = () => { el.value = snap32(el.value); updateSizeHint(); updateCmdPreview(); };
+      el.onblur = el.onchange;
+    }
+  }
+  wrap.classList.remove('hidden');
+  updateSizeHint();
+}
+
+function updateSizeHint() {
+  const hint = $('sizeHint');
+  if (!hint) return;
+  const s = currentSize();
+  const [rw, rh] = currentRatio();
+  const g = (a, b) => (a % b === 0 ? '' : '');
+  hint.textContent = '→ ' + s.w + '×' + s.h + ' · ' + s.mp.toFixed(2) + ' MP · ' + rw + ':' + rh;
+}
+
+function updateSecondsHint() {
+  const isImage = S.mode === 'still' || S.mode === 'r2i';
+  const hint = $('secHint');
+  const ph = $('prompt-hint');
+  if (isImage) {
+    if (hint) hint.textContent = '静帧（单帧）';
+    if (ph) ph.textContent = '描述画面内容与风格';
+    return;
+  }
+  const sec = Number($('seconds').value || 0);
+  const f = snapFrames(Math.round(24 * sec));
+  const real = f / 24;
+  if (hint) {
+    hint.textContent = '= ' + f + ' 帧 · ' + real.toFixed(2) + ' 秒'
+      + (Math.abs(real - sec) > 0.25 ? '（引擎按 17k+5 帧对齐）' : '');
+  }
+  if (ph) {
+    ph.textContent = '描述主体、动作、镜头、光线、风格 · 约 ' + real.toFixed(1) + ' 秒 / ' + f + ' 帧';
+  }
+}
+
+// ------------------------------------------------------------------ chips
+function renderLoraChips() {
+  const box = $('loraChips');
+  box.innerHTML = S.loras.map((l, i) => {
+    const how = l.how || 'auto';
+    return '<span class="chip"><span class="t">LoRA</span><span class="n">' + esc(l.name.replace(/\.safetensors$/i, ''))
+      + '</span><span class="t">' + how + ' ' + l.strength + '</span>'
+      + '<button data-i="' + i + '" title="移除">×</button></span>';
+  }).join('');
+  for (const b of box.querySelectorAll('button')) {
+    b.onclick = () => { S.loras.splice(Number(b.dataset.i), 1); renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview(); };
+  }
+}
+
+const REF_LABEL = { ref: '参考', first: '首帧', last: '尾帧', canvas: '画布', mask: '遮罩' };
+function renderRefChips() {
+  const box = $('refChips');
+  box.innerHTML = S.refs.map((r, i) => '<span class="chip"><span class="t">' + REF_LABEL[r.kind] + '</span>'
+    + '<span class="n" title="' + esc(r.path) + '">' + esc(r.name) + '</span>'
+    + '<button data-i="' + i + '" title="移除">×</button></span>').join('');
+  for (const b of box.querySelectorAll('button')) {
+    b.onclick = () => { S.refs.splice(Number(b.dataset.i), 1); renderRefChips(); syncAudio(); updateCmdPreview(); };
+  }
+}
+
+function addRef(kind, path) {
+  const name = path.split(/[\\/]/).pop();
+  if (kind === 'first' || kind === 'last' || kind === 'canvas' || kind === 'mask') {
+    S.refs = S.refs.filter((r) => r.kind !== kind);
+  }
+  S.refs.push({ kind, path, name });
+  renderRefChips();
+  syncAudio();
+  updateCmdPreview();
+}
+
+function isImageMode() { return S.mode === 'still' || S.mode === 'r2i'; }
+
+// ------------------------------------------------------------------ form -> payload
+function formPayload() {
+  const s = currentSize();
+  const payload = {
+    mode: S.mode,
+    checkpoint: $('checkpoint').value,
+    quantDit: $('quantDit').value,
+    prompt: $('prompt').value,
+    negative: $('negative').value,
+    width: s.w,
+    height: s.h,
+    seconds: isImageMode() ? null : Number($('seconds').value || 0),
+    steps: $('steps').value,
+    seed: $('seed').value,
+    sampler: $('sampler').value,
+    cfg: $('cfg').value,
+    shift: $('shift').value,
+    audio: $('audio').value,
+    loras: S.loras,
+    refs: S.refs.filter((r) => r.kind === 'ref'),
+    firstFrame: (S.refs.find((r) => r.kind === 'first') || {}).path || '',
+    lastFrame: (S.refs.find((r) => r.kind === 'last') || {}).path || '',
+    canvas: (S.refs.find((r) => r.kind === 'canvas') || {}).path || '',
+    mask: (S.refs.find((r) => r.kind === 'mask') || {}).path || '',
+    vram: $('vram').value,
+    gpuLimit: $('gpuLimit').value,
+    cudaGraph: $('cudaGraph').value,
+    crf: $('crf').value,
+    pixFmt: $('pixFmt').value,
+    qkvChunk: $('qkvChunk').value,
+    windowFrames: $('windowFrames').value,
+    windowOverlap: $('windowOverlap').value,
+    windowBlend: $('windowBlend').value,
+    refTokens: $('refTokens').value,
+    preview: $('preview').value === 'on',
+    outName: $('outName').value,
+  };
+  return payload;
+}
+
+let previewTimer = null;
+function updateCmdPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    try {
+      const r = await api('/api/preview-args', { method: 'POST', body: JSON.stringify(formPayload()) });
+      $('cmdPreview').textContent = 'tela ' + r.args.map(quote).join(' ');
+    } catch (e) {
+      $('cmdPreview').textContent = '（无法生成命令预览：' + e.message + '）';
+    }
+  }, 260);
+}
+function quote(a) {
+  return /[\s"]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a;
+}
+
+// ------------------------------------------------------------------ job
+function applyJob(job, quiet) {
+  S.job = job;
+  if (!job) {
+    $('job-stage').textContent = '空闲';
+    $('job-bar').style.width = '0%';
+    $('job-elapsed').textContent = '';
+    $('job-meta').innerHTML = '';
+    $('job-step').textContent = '';
+    $('job-eta').textContent = '';
+    $('btn-run').disabled = false;
+    $('btn-cancel').disabled = true;
+    if (S.timer) { clearInterval(S.timer); S.timer = null; }
+    return;
+  }
+  const running = job.status === 'running';
+  $('btn-run').disabled = running;
+  $('btn-cancel').disabled = !running;
+  $('job-stage').textContent = (job.kind === 'update' ? '升级 · ' : '') + (job.meta.stage || '运行中');
+  if (running) {
+    if (!S.startedAt) S.startedAt = job.startedAt;
+    if (!S.timer) S.timer = setInterval(tickElapsed, 250);
+  } else {
+    S.startedAt = 0;
+    if (S.timer) { clearInterval(S.timer); S.timer = null; }
+    $('job-elapsed').textContent = (job.endedAt && job.startedAt ? fmtTime(job.endedAt - job.startedAt) : '');
+  }
+  tickElapsed();
+  const pct = job.meta.percent || 0;
+  $('job-bar').style.width = (running ? Math.max(4, pct) : (job.status === 'done' ? 100 : pct)) + '%';
+  $('job-step').textContent = running ? (job.meta.stepText || '') : '';
+  $('job-eta').textContent = running && job.meta.etaMs > 0 ? '预计剩余 ' + fmtTime(job.meta.etaMs) : '';
+  const meta = [];
+  if (job.meta.unit) meta.push(job.meta.unit.done + '/' + job.meta.unit.total);
+  if (job.meta.stages) {
+    for (const [k, v] of Object.entries(job.meta.stages)) {
+      if (!v) continue;
+      meta.push(k.replace(/_ms$/, '') + ' ' + (v / 1000).toFixed(1) + 's');
+    }
+  }
+  if (job.meta.models) {
+    for (const [k, v] of Object.entries(job.meta.models)) {
+      if (k === 'checkpoint' || k === 'vae' || k === 'lora') meta.push(k + ': ' + v.file);
+    }
+  }
+  $('job-meta').innerHTML = meta.map((x) => '<span class="m">' + esc(x) + '</span>').join('');
+  if (!quiet && !running) {
+    if (job.status === 'done') toast('完成 · ' + fmtTime(job.endedAt - job.startedAt));
+    else if (job.status === 'cancelled') toast('已停止');
+    else toast('失败：' + (job.meta.error || '退出码 ' + job.exitCode), true);
+  }
+}
+
+function tickElapsed() {
+  if (!S.job || !S.job.startedAt) { $('job-elapsed').textContent = ''; return; }
+  const end = S.job.endedAt || Date.now();
+  if (S.job.status === 'running') $('job-elapsed').textContent = fmtTime(end - S.job.startedAt);
+}
+
+async function startRender() {
+  const payload = formPayload();
+  if (!payload.prompt.trim()) { toast('请先写提示词', true); return; }
+  if (S.mode === 'ref2va' || S.mode === 'refv2v') {
+    if (!payload.refs.length) { toast('该模式至少需要一个参考文件', true); return; }
+  }
+  if (S.mode === 'i2v' || S.mode === 'flf2v') {
+    if (!payload.firstFrame) { toast('请添加首帧图片', true); return; }
+  }
+  if (S.mode === 'r2i' && !payload.refs.length) { toast('请添加参考图', true); return; }
+  clearLog('log');
+  S.startedAt = 0;
+  try {
+    const r = await api('/api/run', { method: 'POST', body: JSON.stringify(payload) });
+    applyJob(r.job);
+    $('result').innerHTML = '<div class="empty">生成中…</div>';
+  } catch (e) { toast(e.message, true); }
+}
+
+async function cancelJob() {
+  try { await api('/api/cancel', { method: 'POST', body: '{}' }); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ------------------------------------------------------------------ log
+let logCount = 0;
+function appendLog(which, line, jobId) {
+  const el = $(which);
+  const div = document.createElement('div');
+  let cls = '';
+  if (/^tela: /i.test(line)) cls = 'err';
+  else if (/\[warn\]|warning|回退|fallback/i.test(line)) cls = 'warn';
+  else if (/^render /i.test(line) || /^clip /i.test(line) || /完成|success/i.test(line)) cls = 'ok';
+  div.className = cls;
+  div.textContent = line;
+  el.appendChild(div);
+  while (el.childNodes.length > 4000) el.removeChild(el.firstChild);
+  if ($('autoscroll').checked && which === 'log') el.scrollTop = el.scrollHeight;
+  if (which === 'upd-log') el.scrollTop = el.scrollHeight;
+}
+function clearLog(which) { $(which).innerHTML = ''; }
+
+// ------------------------------------------------------------------ result
+// Wheel to zoom, drag to pan, double-click to reset. Shared by the right-hand
+// preview and the gallery lightbox.
+function attachZoom(stage, media, onPct) {
+  let scale = 1, tx = 0, ty = 0, drag = null;
+  const report = () => { if (onPct) onPct(Math.round(scale * 100)); };
+  const apply = () => {
+    media.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    stage.classList.toggle('zoomed', scale > 1.001);
+    report();
+  };
+  const reset = () => { scale = 1; tx = 0; ty = 0; apply(); };
+  stage.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 1) return;
+    e.preventDefault();
+    const k = Math.exp(-e.deltaY * 0.0018);
+    scale = Math.min(8, Math.max(0.25, scale * k));
+    if (scale <= 1.001) { tx = 0; ty = 0; }
+    apply();
+  }, { passive: false });
+  stage.addEventListener('pointerdown', (e) => {
+    if (scale <= 1.001) return;
+    drag = { x: e.clientX, y: e.clientY, tx, ty };
+    stage.classList.add('grabbing');
+    try { stage.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    tx = drag.tx + (e.clientX - drag.x);
+    ty = drag.ty + (e.clientY - drag.y);
+    apply();
+  });
+  const stop = () => { drag = null; stage.classList.remove('grabbing'); };
+  stage.addEventListener('pointerup', stop);
+  stage.addEventListener('pointercancel', stop);
+  stage.addEventListener('dblclick', reset);
+  report();
+  return { reset };
+}
+
+function showResult(file) {
+  const box = $('result');
+  $('zoombadge').classList.add('hidden');
+  if (!file) { box.innerHTML = '<div class="empty">还没有产物</div>'; return; }
+  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  const kind = file.kind || (/\.(png|jpe?g|webp)$/i.test(file.name) ? 'image' : /\.(wav|mp3)$/i.test(file.name) ? 'audio' : 'video');
+  let media = '';
+  if (kind === 'image') media = '<img class="zoomable" src="' + url + '" alt="">';
+  else if (kind === 'audio') media = '<audio controls src="' + url + '"></audio>';
+  else media = '<video class="zoomable" controls autoplay loop src="' + url + '"></video>';
+  box.innerHTML = media + '<div class="actions">'
+    + '<button class="btn mini" id="btn-zoom-result">大图</button>'
+    + '<a class="btn mini" href="' + url + '" download="' + esc(file.name) + '">下载</a>'
+    + '<button class="btn mini" id="btn-open-out">打开目录</button>'
+    + '<button class="btn mini danger" id="btn-del-out">删除</button></div>';
+  const mediaEl = box.querySelector('.zoomable');
+  if (mediaEl) {
+    attachZoom(box, mediaEl, (p) => {
+      const badge = $('zoombadge');
+      badge.textContent = p + '%';
+      badge.classList.toggle('hidden', p === 100);
+    });
+  }
+  $('btn-zoom-result').onclick = () => openLightbox(file, S.outputs);
+  $('btn-open-out').onclick = () => api('/api/select-dir', { method: 'POST', body: JSON.stringify({ file: file.name }) });
+  $('btn-del-out').onclick = async () => {
+    if (!confirm('删除 ' + file.name + ' ?')) return;
+    try { await api('/api/delete', { method: 'POST', body: JSON.stringify({ file: file.name }) }); showResult(null); loadState(); }
+    catch (e) { toast(e.message, true); }
+  };
+}
+
+// ------------------------------------------------------------------ lightbox
+let LB = { list: [], index: -1, zoom: null, file: null };
+
+function openLightbox(file, list) {
+  LB.list = (list && list.length ? list : S.outputs).filter((f) => f && f.name);
+  LB.index = Math.max(0, LB.list.findIndex((f) => f.name === file.name));
+  showLightbox();
+  $('lightbox').classList.remove('hidden');
+}
+
+function showLightbox() {
+  const file = LB.list[LB.index];
+  if (!file) return;
+  LB.file = file;
+  const body = $('lb-body');
+  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  body.innerHTML = '';
+  let media;
+  if (file.kind === 'image') { media = document.createElement('img'); }
+  else if (file.kind === 'audio') { media = document.createElement('audio'); media.controls = true; }
+  else { media = document.createElement('video'); media.controls = true; media.autoplay = true; media.loop = true; }
+  media.src = url;
+  body.appendChild(media);
+  $('lb-name').textContent = file.name + '  ·  ' + fmtBytes(file.size)
+    + '  ·  (' + (LB.index + 1) + '/' + LB.list.length + ')';
+  $('lb-download').href = url;
+  $('lb-download').setAttribute('download', file.name);
+  $('lb-zoom').textContent = '100%';
+  LB.zoom = attachZoom(body, media, (p) => { $('lb-zoom').textContent = p + '%'; });
+}
+
+function closeLightbox() {
+  $('lightbox').classList.add('hidden');
+  $('lb-body').innerHTML = '';
+  LB.file = null;
+  LB.zoom = null;
+}
+
+function stepLightbox(delta) {
+  if (!LB.list.length) return;
+  LB.index = (LB.index + delta + LB.list.length) % LB.list.length;
+  showLightbox();
+}
+
+function bindLightbox() {
+  $('lb-close').onclick = closeLightbox;
+  $('lb-prev').onclick = () => stepLightbox(-1);
+  $('lb-next').onclick = () => stepLightbox(1);
+  $('lb-reset').onclick = () => { if (LB.zoom) LB.zoom.reset(); };
+  $('lb-reveal').onclick = () => { if (LB.file) api('/api/select-dir', { method: 'POST', body: JSON.stringify({ file: LB.file.name }) }); };
+  $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox') || e.target === $('lb-body')) closeLightbox(); });
+  document.addEventListener('keydown', (e) => {
+    if ($('lightbox').classList.contains('hidden')) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') stepLightbox(-1);
+    else if (e.key === 'ArrowRight') stepLightbox(1);
+  });
+}
+
+function thumbNode(file, big) {
+  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  const d = document.createElement('div');
+  d.className = 'thumb';
+  if (file.kind === 'image') {
+    d.innerHTML = '<img loading="lazy" src="' + url + '" alt="">';
+  } else if (file.kind === 'audio') {
+    d.innerHTML = '<div style="height:96px;display:flex;align-items:center;justify-content:center;font-size:26px">♪</div>';
+  } else {
+    d.innerHTML = '<video preload="metadata" muted src="' + url + '#t=0.1"></video>';
+  }
+  d.innerHTML += '<div class="tag">' + file.kind.toUpperCase() + '</div><div class="cap" title="' + esc(file.name) + '">' + esc(file.name) + '</div>';
+  d.onclick = () => {
+    if (big) openLightbox(file, S.outputs.filter((f) => S.galleryFilter === 'all' || f.kind === S.galleryFilter));
+    else openLightbox(file, S.outputs);
+  };
+  return d;
+}
+
+function renderRecent() {
+  const box = $('recent');
+  box.innerHTML = '';
+  for (const f of S.outputs.slice(0, 24)) box.appendChild(thumbNode(f));
+  if (!S.outputs.length) box.innerHTML = '<div class="hint">还没有产物</div>';
+}
+
+function renderGallery() {
+  const box = $('gallery');
+  const list = S.outputs.filter((f) => S.galleryFilter === 'all' || f.kind === S.galleryFilter);
+  box.innerHTML = '';
+  for (const f of list) box.appendChild(thumbNode(f, true));
+  if (!list.length) box.innerHTML = '<div class="hint">（空）</div>';
+}
+
+// ------------------------------------------------------------------ sse
+// ------------------------------------------------------------------ 监控面板
+const PERF_TINT = {
+  gpu: ['#6d5efc', 'rgba(109,94,252,.28)'],
+  cpu: ['#0ea5e9', 'rgba(14,165,233,.26)'],
+  mem: ['#f59e0b', 'rgba(245,158,11,.26)'],
+  disk: ['#10b981', 'rgba(16,185,129,.26)'],
+};
+
+function applyPerf(p) {
+  if (!p || !$('perf-gpu-name')) return;
+  S.perf = p;
+  // live GPU badge in the top bar
+  if (p.gpu && p.gpu.ok && $('badge-gpu')) {
+    const nm = String(p.gpu.name || '').replace(/^NVIDIA\s+/i, '').replace(/^GeForce\s+/i, '').trim();
+    $('badge-gpu').textContent = (nm || 'GPU') + ' · ' + Math.round(p.gpu.util || 0) + '%';
+  }
+  const g = p.gpu || {};
+  const ok = !!g.ok;
+  $('perf-gpu-name').textContent = g.name || 'GPU';
+  $('ph-temp').textContent = ok ? Math.round(g.temp) : '--';
+  $('ph-power').textContent = ok ? Math.round(g.power) : '--';
+  $('ph-vram').textContent = ok ? (g.memUsed || 0).toFixed(1) : '--';
+  $('ph-codec').textContent = ok ? (Math.round(g.enc) + '/' + Math.round(g.dec)) : '--';
+  $('pv-gpu').textContent = Math.round(g.util || 0) + '%';
+  $('pv-cpu').textContent = (p.cpu.pct || 0) + '%';
+  $('pv-mem').textContent = (p.mem.pct || 0) + '%';
+  $('pv-disk').textContent = (p.disk.pct || 0) + '%';
+  $('pf-gpu').textContent = ok
+    ? (g.memUsed || 0).toFixed(1) + ' / ' + Math.round(g.memTotal || 0) + ' GB 显存 · ' + Math.round(g.temp) + '°C · ' + Math.round(g.power) + ' W'
+    : '未检测到 NVIDIA 显卡';
+  $('pf-cpu').textContent = (p.cpu.cores || 0) + ' 线程 · ' + (p.cpu.clock || 0).toFixed(1) + ' GHz';
+  $('pf-mem').textContent = (p.mem.used || 0) + ' / ' + (p.mem.total || 0) + ' GB 已用';
+  $('pf-disk').textContent = (p.disk.used || 0) + ' / ' + (p.disk.total || 0) + ' GB 已用';
+  if (p.hist) {
+    drawSpark('gpu', p.hist.gpu, 100);
+    drawSpark('cpu', p.hist.cpu, 100);
+    drawSpark('mem', p.hist.mem, 100);
+    drawSpark('disk', p.hist.disk, 100);
+  }
+}
+
+function drawSpark(key, data, max) {
+  const cv = $('pc-' + key);
+  if (!cv || !Array.isArray(data)) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 320;
+  const h = cv.clientHeight || 132;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // grid
+  ctx.strokeStyle = 'rgba(16,24,40,.07)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const gy = Math.round((h - 8) * (i / 4)) + 4;
+    ctx.beginPath();
+    ctx.moveTo(0, gy + 0.5);
+    ctx.lineTo(w, gy + 0.5);
+    ctx.stroke();
+  }
+
+  const SLOTS = 60;
+  const n = Math.min(SLOTS, data.length);
+  if (!n) return;
+  // newest sample hugs the right edge, history grows leftwards
+  const step = w / (SLOTS - 1);
+  const px = (i) => w - (n - 1 - i) * step;
+  const py = (v) => h - 6 - (Math.max(0, Math.min(max, v)) / max) * (h - 14);
+  const [line, fill] = PERF_TINT[key] || ['#6d5efc', 'rgba(109,94,252,.25)'];
+
+  // area
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(data[0]));
+  for (let i = 1; i < n; i++) {
+    const cx = (px(i - 1) + px(i)) / 2;
+    ctx.bezierCurveTo(cx, py(data[i - 1]), cx, py(data[i]), px(i), py(data[i]));
+  }
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, fill);
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.lineTo(px(n - 1), h);
+  ctx.lineTo(px(0), h);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // stroke
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(data[0]));
+  for (let i = 1; i < n; i++) {
+    const cx = (px(i - 1) + px(i)) / 2;
+    ctx.bezierCurveTo(cx, py(data[i - 1]), cx, py(data[i]), px(i), py(data[i]));
+  }
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // head dot
+  const hx = px(n - 1);
+  const hy = py(data[n - 1]);
+  ctx.beginPath();
+  ctx.arc(hx, hy, 6, 0, Math.PI * 2);
+  ctx.fillStyle = line + '33';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(hx, hy, 3, 0, Math.PI * 2);
+  ctx.fillStyle = line;
+  ctx.fill();
+}
+
+function connectSSE() {
+  if (S.sse) S.sse.close();
+  const es = new EventSource('/api/stream');
+  S.sse = es;
+  es.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch (_) { return; }
+    if (m.t === 'log') {
+      const which = (S.job && S.job.kind === 'update') ? 'upd-log' : 'log';
+      appendLog(which, m.line, m.id);
+    } else if (m.t === 'state') {
+      if (m.job) { const was = S.job && S.job.status; applyJob(m.job, false); }
+    } else if (m.t === 'perf') {
+      applyPerf(m.perf);
+    } else if (m.t === 'done') {
+      applyJob(m.job, false);
+      if (m.job && m.job.kind === 'render') {
+        loadState().then(() => {
+          const out = S.outputs.find((f) => f.name === (m.job.meta.output || {}).name);
+          if (out) showResult(out);
+          else if (S.outputs.length) showResult(S.outputs[0]);
+        });
+      } else if (m.job && m.job.kind === 'update') {
+        loadState();
+      }
+    }
+  };
+  es.onerror = () => {
+    // EventSource retries on its own; only recreate if closed.
+    if (es.readyState === 2) setTimeout(connectSSE, 2000);
+  };
+}
+
+// ------------------------------------------------------------------ doctor
+async function runDoctor() {
+  $('doctor').textContent = '检测中…';
+  try {
+    const r = await api('/api/doctor');
+    $('doctor').textContent = r.text || '(无输出)';
+    const gpu = (r.text.match(/gpu\s+([^\n|]+)\|?\s*([^\n|]*)/) || []);
+    if (gpu[1]) {
+      const b = $('badge-gpu');
+      b.textContent = gpu[1].trim().replace(/\s+/g, ' ').slice(0, 42);
+      b.className = 'badge ok';
+    }
+  } catch (e) {
+    $('doctor').textContent = '检测失败：' + e.message;
+  }
+}
+
+// ------------------------------------------------------------------ events
+function wire() {
+  // tabs
+  for (const b of $('tabs').children) {
+    b.onclick = () => {
+      for (const x of $('tabs').children) x.classList.toggle('active', x === b);
+      for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === 'view-' + b.dataset.view);
+      if (b.dataset.view === 'env') runDoctor();
+      if (b.dataset.view === 'perf' && S.perf) applyPerf(S.perf);
+    };
+  }
+  // modes
+  for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.mode);
+  // size / frames
+  $('tier').onchange = () => { toggleCustomSize(); updateSizeHint(); updateCmdPreview(); };
+  $('seconds').oninput = updateSecondsHint;
+  // sampler / audio: follow the recommendation until the user takes over
+  $('sampler').onchange = () => { S.samplerTouched = true; syncSampler(); updateCmdPreview(); };
+  $('audio').onchange = () => { S.audioTouched = true; syncAudio(); updateCmdPreview(); };
+  $('checkpoint').onchange = () => { syncSampler(); syncAudio(); updateCmdPreview(); };
+  $('steps').oninput = () => { syncSampler(); updateCmdPreview(); };
+  // lora
+  $('btn-lora-add').onclick = () => {
+    const name = $('loraPick').value;
+    if (!name) return;
+    if (S.loras.some((l) => l.name === name)) { toast('已添加过了'); return; }
+    const quantized = /int4|nvfp4/i.test($('checkpoint').value);
+    S.loras.push({ name, strength: Number($('loraStrength').value || 1), how: quantized ? 'branch' : 'fold' });
+    renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview();
+  };
+  $('btn-lora-turbo').onclick = () => {
+    const list = S.models ? S.models.loras : [];
+    const want = /ref2va|refv2v|r2i/.test(S.mode) ? /ref2v_turbo_8step_v1\.1|ref2v_turbo_8step_v1\.0|ref2v_turbo_4step/i
+      : /fl2v_turbo_8step_v1\.0_768p|fl2v_turbo_8step_v1\.0/i;
+    const hit = list.find((x) => want.test(x.name)) || list.find((x) => /turbo/i.test(x.name) && /minimax|h3/i.test(x.name));
+    if (!hit) { toast('没找到加速 LoRA', true); return; }
+    S.loras = [{ name: hit.name, strength: 1, how: 'branch' }];
+    $('steps').value = 8;
+    renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview();
+    toast('已载入 ' + hit.name.replace(/\.safetensors$/i, ''));
+  };
+  // refs
+  $('btn-pick-file').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = async (ev) => {
+    const kind = $('refKind').value;
+    for (const f of ev.target.files) {
+      try {
+        const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        addRef(kind, j.path);
+      } catch (e) { toast('上传失败：' + e.message, true); }
+    }
+    ev.target.value = '';
+  };
+  $('pathInput').onkeydown = (ev) => {
+    if (ev.key !== 'Enter') return;
+    const p = $('pathInput').value.trim();
+    if (!p) return;
+    addRef($('refKind').value, p);
+    $('pathInput').value = '';
+  };
+  // run
+  $('btn-run').onclick = startRender;
+  $('btn-cancel').onclick = cancelJob;
+  $('btn-dice').onclick = () => { $('seed').value = Math.floor(Math.random() * 2147483647); updateCmdPreview(); };
+  $('btn-clear-log').onclick = () => clearLog('log');
+  $('autoscroll').onchange = () => {
+    if ($('autoscroll').checked) $('log').scrollTop = $('log').scrollHeight;
+  };
+  $('btn-refresh').onclick = () => loadState().then(() => toast('已刷新'));
+  $('btn-reveal-outputs').onclick = () => api('/api/reveal', { method: 'POST', body: JSON.stringify({ which: 'outputs' }) });
+  $('btn-reveal-recent').onclick = $('btn-reveal-outputs').onclick;
+  $('btn-reveal-gallery').onclick = $('btn-reveal-outputs').onclick;
+  $('btn-reveal-runtime').onclick = () => api('/api/reveal', { method: 'POST', body: JSON.stringify({ which: 'runtime' }) });
+  $('btn-run-doctor').onclick = runDoctor;
+  // gallery filter
+  for (const b of $('galleryFilter').children) {
+    b.onclick = () => {
+      S.galleryFilter = b.dataset.filter;
+      for (const x of $('galleryFilter').children) x.classList.toggle('on', x === b);
+      renderGallery();
+    };
+  }
+  // update
+  $('btn-check-update').onclick = () => startUpdate('check');
+  $('btn-do-update').onclick = () => {
+    if (!confirm('升级会下载新版本并切换 runtime\\current，模型与产物不受影响。继续？')) return;
+    startUpdate('run');
+  };
+  // self update (this UI's own source)
+  $('btn-self-check').onclick = () => selfUpdate('check');
+  $('btn-self-update').onclick = () => selfUpdate('apply');
+  if ($('btn-self-check')) $('btn-self-check').classList.toggle('hidden', false);
+  // live command preview on any input change
+  document.addEventListener('input', (ev) => {
+    if (ev.target.closest('.form-panel')) updateCmdPreview();
+  }, true);
+  document.addEventListener('change', (ev) => {
+    if (ev.target.closest('.form-panel')) updateCmdPreview();
+  }, true);
+  // shortcuts
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); startRender(); }
+  });
+}
+
+async function startUpdate(action) {
+  clearLog('upd-log');
+  // switch to update tab so the log is visible
+  for (const x of $('tabs').children) x.classList.toggle('active', x.dataset.view === 'update');
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === 'view-update');
+  try {
+    const r = await api('/api/update', { method: 'POST', body: JSON.stringify({ action }) });
+    applyJob(r.job);
+    appendLog('upd-log', '$ ' + (action === 'check' ? '检查更新' : '升级') + ' …');
+  } catch (e) { toast(e.message, true); }
+}
+
+// Pull this UI's own source from the configured GitHub repo / folder.
+async function selfUpdate(action) {
+  const note = $('self-note');
+  try {
+    if (action === 'apply') {
+      if (!confirm('将下载并覆盖 app\\ 下的前端源码，完成后界面自动重启。继续？')) return;
+    }
+    if (note) { note.className = 'hint'; note.textContent = '正在检查…'; }
+    const r = await api('/api/self-update', { method: 'POST', body: { action } });
+    if (!r.ok) {
+      if (note) { note.className = 'hint warn'; note.textContent = r.error || '检查失败'; }
+      return toast(r.error || '检查失败', true);
+    }
+    if (action === 'check') {
+      applySelfUpdate({
+        version: r.current, latest: r.latest, updateAvailable: r.available,
+        repo: S.self && S.self.repo, branch: S.self && S.self.branch, configured: true,
+      });
+      toast(r.available ? '发现新版本 v' + r.latest : '已是最新');
+    } else {
+      toast('已更新到 v' + r.latest + '，界面正在重启…');
+      setTimeout(() => location.reload(), 2500);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+// ------------------------------------------------------------------ splash
+// Full-screen intro video; the UI is already loaded behind it, so skipping or
+// finishing both land on a ready console with no extra wait.
+function runSplash() {
+  const box = $('splash');
+  const vid = $('splashVideo');
+  if (!box || !vid) return Promise.resolve();
+  // one intro per tab session: reloads (e.g. after a UI self-update) skip it
+  try {
+    if (sessionStorage.getItem('tela.splash') === 'done') { box.remove(); return Promise.resolve(); }
+  } catch (e) { /* ignore */ }
+  const bar = $('splashProgress');
+  const skip = $('splashSkip');
+  document.body.classList.add('splashing');
+
+  const finish = (reason) => {
+    if (box.dataset.done) return;
+    box.dataset.done = '1';
+    try { sessionStorage.setItem('tela.splash', 'done'); } catch (e) { /* ignore */ }
+    try { vid.pause(); } catch (e) { /* ignore */ }
+    box.classList.add('done');
+    document.body.classList.remove('splashing');
+    setTimeout(() => { box.remove(); }, 700);
+    if (reason) console.log('[splash] ' + reason);
+  };
+
+  vid.addEventListener('timeupdate', () => {
+    if (!bar || !vid.duration) return;
+    bar.style.width = Math.min(100, (vid.currentTime / vid.duration) * 100) + '%';
+  });
+  vid.addEventListener('ended', () => finish('ended'));
+  vid.addEventListener('error', () => finish('no video'));
+  skip.onclick = () => finish('skipped');
+  document.addEventListener('keydown', (e) => {
+    if (!box.dataset.done && (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      finish('key ' + e.key);
+    }
+  }, { once: false });
+
+  // try with sound first; browsers only allow muted autoplay, so fall back
+  vid.muted = true;
+  const p = vid.play();
+  if (p && p.catch) p.catch(() => finish('autoplay blocked'));
+  return new Promise((resolve) => {
+    const iv = setInterval(() => {
+      if (box.dataset.done) { clearInterval(iv); resolve(); }
+    }, 120);
+  });
+}
+
+// ---------------------------------------------------------- recent (fold)
+function bindRecentPanel() {
+  const panel = $('recentPanel');
+  const btn = $('btn-toggle-recent');
+  if (!panel || !btn) return;
+  const KEY = 'tela.recent.collapsed';
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(KEY) === '1'; } catch (e) { /* ignore */ }
+  panel.classList.toggle('collapsed', collapsed);
+  btn.onclick = () => {
+    const next = !panel.classList.contains('collapsed');
+    panel.classList.toggle('collapsed', next);
+    try { localStorage.setItem(KEY, next ? '1' : '0'); } catch (e) { /* ignore */ }
+  };
+}
+
+// ------------------------------------------------------------------ boot
+(async function boot() {
+  wire();
+  bindLightbox();
+  bindRecentPanel();
+  setMode('t2v');
+  try { await loadState(); }
+  catch (e) { toast('连接后端失败：' + e.message, true); }
+  connectSSE();
+  // first run: fill the GPU badge from doctor in the background
+  runDoctor().catch(() => {});
+  // first run: show newest output
+  if (S.outputs.length) showResult(S.outputs[0]);
+  else $('result').innerHTML = '<div class="empty">填好提示词，按 Ctrl+Enter 开始</div>';
+  // last: play the intro over an already-warm console
+  await runSplash();
+})();

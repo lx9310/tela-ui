@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TELA 控制台</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="splash" id="splash">
+  <video class="splash-video" id="splashVideo" src="/splash_01.mp4" muted playsinline preload="auto"></video>
+  <div class="splash-grain"></div>
+  <div class="splash-bar"><i id="splashProgress"></i></div>
+  <button class="splash-skip" id="splashSkip">跳过 <span>Skip</span> <b>›</b></button>
+</div>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">tela</span>
+    <span class="brand-sub">控制台</span>
+  </div>
+  <div class="badges" id="hdr-badges">
+    <span class="badge" id="badge-version">v—</span>
+    <span class="badge" id="badge-gpu">GPU —</span>
+    <span class="badge dim" id="badge-disk">—</span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn ghost" id="btn-refresh" title="重新读取状态">刷新</button>
+    <button class="btn ghost" id="btn-reveal-outputs">打开输出目录</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-view="render">生成</button>
+  <button class="tab" data-view="gallery">图库</button>
+  <button class="tab" data-view="models">模型</button>
+  <button class="tab" data-view="perf">监控</button>
+  <button class="tab" data-view="env">环境</button>
+  <button class="tab" data-view="update">升级</button>
+</nav>
+
+<div class="banner hidden" id="env-banner"></div>
+
+<main>
+  <!-- ======================= 生成 ======================= -->
+  <section class="view active" id="view-render">
+    <div class="render-grid">
+      <div class="panel form-panel">
+        <div class="field">
+          <label>模式</label>
+          <div class="segmented" id="modes">
+            <button data-mode="t2v" class="on">文生视频</button>
+            <button data-mode="i2v">图生视频</button>
+            <button data-mode="flf2v">首尾帧</button>
+            <button data-mode="ref2va">参考图</button>
+            <button data-mode="refv2v">参考视频</button>
+            <button data-mode="still">生成图像</button>
+            <button data-mode="r2i">参考转图</button>
+          </div>
+          <div class="hint hidden" id="mode-note"></div>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <label>DiT 权重</label>
+            <select id="checkpoint"></select>
+          </div>
+          <div class="field">
+            <label>DiT 量化</label>
+            <select id="quantDit">
+              <option value="">自动</option>
+              <option value="w4a8">w4a8 (INT4 推荐)</option>
+              <option value="int8">int8</option>
+              <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
+              <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>提示词 <span class="hint" id="prompt-hint">描述主体、动作、镜头、光线、风格</span></label>
+          <textarea id="prompt" rows="4" placeholder="例如：一个女孩站在雨后的东京街头，霓虹灯反射在积水里，手持镜头缓慢推进，电影感"></textarea>
+        </div>
+
+        <div class="field collapsible" id="neg-wrap">
+          <label>负向提示词 <span class="hint">仅 cfg &gt; 1 生效</span></label>
+          <input id="negative" type="text" placeholder="blurry, low quality, watermark">
+        </div>
+
+        <div class="field">
+          <label>画面比例</label>
+          <div class="chips" id="ratios"></div>
+        </div>
+
+        <div class="grid4">
+          <div class="field">
+            <label>分辨率</label>
+            <select id="tier"></select>
+            <div class="hint" id="sizeHint"></div>
+          </div>
+          <div class="field">
+            <label>时长（秒）<span class="hint">24 fps</span></label>
+            <input id="seconds" type="number" value="3" min="1" max="30" step="1">
+            <div class="hint" id="secHint">= 73 帧 · 3.0 秒</div>
+          </div>
+          <div class="field">
+            <label>步数</label>
+            <input id="steps" type="number" value="8" min="1" max="60">
+          </div>
+          <div class="field">
+            <label>种子</label>
+            <div class="inline">
+              <input id="seed" type="number" value="-1">
+              <button class="btn icon" id="btn-dice" title="随机种子">🎲</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid4">
+          <div class="field">
+            <label>采样器</label>
+            <select id="sampler">
+              <option value="euler">euler</option>
+              <option value="lcm">lcm</option>
+              <option value="piflow">piflow</option>
+              <option value="res_multistep">res_multistep</option>
+              <option value="er_sde">er_sde</option>
+              <option value="euler_ancestral">euler_ancestral</option>
+              <option value="dpmpp_2m">dpmpp_2m</option>
+              <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+              <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
+            </select>
+            <div class="hint" id="samplerHint"></div>
+          </div>
+          <div class="field">
+            <label>CFG</label>
+            <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
+          </div>
+          <div class="field">
+            <label>Shift</label>
+            <input id="shift" type="text" placeholder="12/3">
+          </div>
+          <div class="field">
+            <label>音频</label>
+            <select id="audio">
+              <option value="generate">生成对白/音效</option>
+              <option value="forced">沿用参考音轨</option>
+              <option value="none">静音（不要声轨）</option>
+            </select>
+            <div class="hint" id="audioHint"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>LoRA
+            <span class="hint">INT4 权重自动使用 :branch</span>
+            <button class="btn mini" id="btn-lora-turbo" title="载入 8 步加速 LoRA">一键 8 步</button>
+          </label>
+          <div class="inline">
+            <select id="loraPick"></select>
+            <input id="loraStrength" type="number" value="1" min="0" max="4" step="0.05" title="强度" style="width:78px">
+            <button class="btn" id="btn-lora-add">添加</button>
+          </div>
+          <div class="chips" id="loraChips"></div>
+        </div>
+
+        <div class="field">
+          <label>参考素材</label>
+          <div class="inline wrap">
+            <select id="refKind">
+              <option value="ref">参考图 / 视频 / 音频</option>
+              <option value="first">首帧</option>
+              <option value="last">尾帧</option>
+              <option value="canvas">画布 (局部重绘)</option>
+              <option value="mask">遮罩</option>
+            </select>
+            <button class="btn" id="btn-pick-file">选择文件…</button>
+            <input type="file" id="fileInput" class="hidden" multiple>
+            <input id="pathInput" type="text" placeholder="或粘贴本机绝对路径，回车添加" style="flex:1;min-width:220px">
+          </div>
+          <div class="chips" id="refChips"></div>
+        </div>
+
+        <details class="adv">
+          <summary>高级选项</summary>
+          <div class="grid4">
+            <div class="field"><label>显存预算</label>
+              <select id="vram"><option value="">自动</option><option>6gb</option><option>8gb</option><option>12gb</option><option>16gb</option><option>24gb</option></select>
+            </div>
+            <div class="field"><label>GPU 占用上限</label>
+              <select id="gpuLimit"><option value="">自动</option><option value="10">10%</option><option value="30">30%</option><option value="50">50%</option><option value="70">70%</option><option value="90">90%</option><option value="off">不限</option></select>
+            </div>
+            <div class="field"><label>CUDA Graph</label>
+              <select id="cudaGraph"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
+            </div>
+            <div class="field"><label>CRF</label><input id="crf" type="number" value="16" min="0" max="51"></div>
+            <div class="field"><label>像素格式</label>
+              <select id="pixFmt"><option value="">默认</option><option value="yuv420p">yuv420p</option><option value="yuv444p">yuv444p</option></select>
+            </div>
+            <div class="field"><label>QKV 分块</label>
+              <select id="qkvChunk"><option value="">自动</option><option value="off">关</option><option value="4096">4096</option><option value="8192">8192</option></select>
+            </div>
+            <div class="field"><label>窗口帧数</label><input id="windowFrames" type="number" placeholder="自动"></div>
+            <div class="field"><label>窗口重叠</label><input id="windowOverlap" type="number" placeholder="自动"></div>
+            <div class="field"><label>窗口融合</label>
+              <select id="windowBlend"><option value="">默认</option><option value="average">average</option><option value="pin">pin</option><option value="warmup">warmup</option></select>
+            </div>
+            <div class="field"><label>参考 token</label>
+              <select id="refTokens"><option value="">full</option><option value="codec">codec</option><option value="pcrg">pcrg</option></select>
+            </div>
+            <div class="field"><label>实时预览</label>
+              <select id="preview"><option value="off">关</option><option value="on">开</option></select>
+            </div>
+            <div class="field"><label>输出文件名</label><input id="outName" type="text" placeholder="留空自动命名"></div>
+          </div>
+        </details>
+
+        <div class="runbar">
+          <button class="btn primary" id="btn-run">开始生成</button>
+          <button class="btn danger" id="btn-cancel" disabled>停止</button>
+          <span class="hint" id="run-hint"></span>
+        </div>
+        <details class="adv">
+          <summary>即将执行的命令</summary>
+          <pre class="cmd" id="cmdPreview">—</pre>
+        </details>
+      </div>
+
+      <div class="right-col">
+      <div class="panel out-panel">
+        <div class="jobhead">
+          <div class="stage" id="job-stage">空闲</div>
+          <div class="jobchips"><span class="jobchip" id="job-step"></span><span class="jobchip" id="job-eta"></span></div>
+          <div class="elapsed" id="job-elapsed"></div>
+        </div>
+        <div class="progress"><div class="bar" id="job-bar"></div></div>
+        <div class="jobmeta" id="job-meta"></div>
+
+        <div class="stage-wrap" id="stage-wrap">
+          <div class="result" id="result"></div>
+          <div class="zoombadge hidden" id="zoombadge">100%</div>
+        </div>
+
+      <div class="panel recent" id="recentPanel">
+        <div class="recent-head">
+          <span>最近产物</span>
+          <button class="btn mini ghost" id="btn-reveal-recent">目录</button>
+          <button class="btn mini icon rec-chevron" id="btn-toggle-recent" title="收起 / 展开">▾</button>
+        </div>
+        <div class="thumbs" id="recent"></div>
+      </div>
+        <div class="loghead">
+          <span>日志</span>
+          <label class="tiny"><input type="checkbox" id="autoscroll" checked> 自动滚动</label>
+          <button class="btn mini ghost" id="btn-clear-log">清空</button>
+        </div>
+        <pre class="log" id="log"></pre>
+      </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 图库 ======================= -->
+  <section class="view" id="view-gallery">
+    <div class="panel">
+      <div class="recent-head">
+        <span>全部产物</span>
+        <div class="segmented small" id="galleryFilter">
+          <button data-filter="all" class="on">全部</button>
+          <button data-filter="image">图片</button>
+          <button data-filter="video">视频</button>
+          <button data-filter="audio">音频</button>
+        </div>
+        <button class="btn mini ghost" id="btn-reveal-gallery">打开目录</button>
+      </div>
+      <div class="gallery" id="gallery"></div>
+    </div>
+  </section>
+
+  <!-- ======================= 监控 ======================= -->
+  <section class="view" id="view-perf">
+    <div class="perf-hero">
+      <div class="ph-left">
+        <div class="ph-kicker"><i class="live-dot"></i>LIVE TELEMETRY</div>
+        <div class="ph-title" id="perf-gpu-name">GPU</div>
+        <div class="ph-sub" id="perf-sub">每秒刷新，采样来自 nvidia-smi 与系统计数器</div>
+      </div>
+      <div class="ph-metrics">
+        <div class="ph-pill"><span>温度</span><b id="ph-temp">--</b><i>°C</i></div>
+        <div class="ph-pill"><span>功耗</span><b id="ph-power">--</b><i>W</i></div>
+        <div class="ph-pill"><span>显存</span><b id="ph-vram">--</b><i>GB</i></div>
+        <div class="ph-pill"><span>编码/解码</span><b id="ph-codec">--</b><i>%</i></div>
+      </div>
+    </div>
+
+    <div class="perf-grid">
+      <div class="perf-card" data-k="gpu">
+        <div class="pc-head"><span class="pc-name">GPU · 3D</span><span class="pc-val" id="pv-gpu">0%</span></div>
+        <canvas class="pc-canvas" id="pc-gpu" height="132"></canvas>
+        <div class="pc-foot" id="pf-gpu">—</div>
+      </div>
+      <div class="perf-card" data-k="cpu">
+        <div class="pc-head"><span class="pc-name">CPU</span><span class="pc-val" id="pv-cpu">0%</span></div>
+        <canvas class="pc-canvas" id="pc-cpu" height="132"></canvas>
+        <div class="pc-foot" id="pf-cpu">—</div>
+      </div>
+      <div class="perf-card" data-k="mem">
+        <div class="pc-head"><span class="pc-name">内存</span><span class="pc-val" id="pv-mem">0%</span></div>
+        <canvas class="pc-canvas" id="pc-mem" height="132"></canvas>
+        <div class="pc-foot" id="pf-mem">—</div>
+      </div>
+      <div class="perf-card" data-k="disk">
+        <div class="pc-head"><span class="pc-name">磁盘</span><span class="pc-val" id="pv-disk">0%</span></div>
+        <canvas class="pc-canvas" id="pc-disk" height="132"></canvas>
+        <div class="pc-foot" id="pf-disk">—</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 模型 ======================= -->
+  <section class="view" id="view-models">
+    <div class="panel" id="model-warning"></div>
+    <div class="model-grid" id="model-grid"></div>
+  </section>
+
+  <!-- ======================= 环境 ======================= -->
+  <section class="view" id="view-env">
+    <div class="env-grid">
+      <div class="panel">
+        <div class="recent-head"><span>已安装版本</span><button class="btn mini ghost" id="btn-reveal-runtime">打开 runtime</button></div>
+        <div id="versions"></div>
+      </div>
+      <div class="panel">
+        <div class="recent-head"><span>tela doctor</span><button class="btn mini ghost" id="btn-run-doctor">重新检测</button></div>
+        <pre class="log tall" id="doctor"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 升级 ======================= -->
+  <section class="view" id="view-update">
+    <div class="panel">
+      <div class="updrow">
+        <div>
+          <div class="k">引擎版本</div>
+          <div class="v" id="upd-current">v—</div>
+        </div>
+        <div class="updbtns">
+          <button class="btn" id="btn-check-update">检查更新</button>
+          <button class="btn primary" id="btn-do-update">立即升级</button>
+        </div>
+      </div>
+      <p class="hint">升级只切换 <code>runtime\current</code> 指向，不会触碰模型、输出与缓存；健康检查失败会自动回滚。</p>
+
+      <div class="updrow" style="margin-top:14px">
+        <div>
+          <div class="k">界面版本</div>
+          <div class="v" id="self-version">界面 v—</div>
+        </div>
+        <div class="updbtns">
+          <button class="btn" id="btn-self-check">检查界面更新</button>
+          <button class="btn" id="btn-self-update">更新界面</button>
+        </div>
+      </div>
+      <p class="hint" id="self-note">—</p>
+
+      <pre class="log tall" id="upd-log"></pre>
+    </div>
+  </section>
+</main>
+
+<div class="lightbox hidden" id="lightbox">
+  <div class="lb-bar">
+    <span class="lb-name" id="lb-name">—</span>
+    <span class="lb-zoom" id="lb-zoom">100%</span>
+    <button class="btn mini ghost" id="lb-reset">适应</button>
+    <a class="btn mini" id="lb-download" download>下载</a>
+    <button class="btn mini ghost" id="lb-reveal">目录</button>
+    <button class="btn mini ghost" id="lb-prev">‹</button>
+    <button class="btn mini ghost" id="lb-next">›</button>
+    <button class="btn mini danger" id="lb-close">关闭</button>
+  </div>
+  <div class="lb-body" id="lb-body"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>
