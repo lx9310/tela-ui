@@ -1,13 +1,15 @@
 {
-    "version":  "1.2.10",
+    "version":  "1.2.11",
     "released":  "2026-12-09",
     "notes":  [
-                  "提交反馈成功后自动关闭弹窗并提示 Issue 编号"
+                  "能识别直接解压出来的引擎目录（bin\\tela.exe 在根目录，不再要求 runtime\\current 结构）",
+                  "指定的目录是 bin 文件夹或 tela.exe 也能用，会自动往上找",
+                  "没有 runtime\\current 时用 tela.exe --version 读出引擎版本"
               ],
-    "generatedAt":  "2026-12-09 23:25:09",
+    "generatedAt":  "2026-12-09 23:27:51",
     "files":  {
                   "app.js":  "5920c306ed2332e9b7ea42de1447c01dca9f532be759b17c89d406ec03bf8937",
-                  "server.js":  "ce6b5a3bdd578da2d0096ae4fb0f35d950dd4d7b0c9799be6e0e451b4f7d30fd",
+                  "server.js":  "9192dacb12b5c050e75f2f6c14dd09f584a424b34aefd81b99c9e6cb157d3429",
                   "index.html":  "52764de6bfaa17b9909c99b0dbe946897a0b1dbdf4d32956bad8ff58d13bf4bd",
                   "app.css":  "10ca12e16df639277627120dcae1814b43c7bfa127728cc2f59da1da2c1656df"
               }

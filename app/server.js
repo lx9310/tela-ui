@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 
 // ------------------------------------------------------------------ locations
 // This UI can live anywhere: inside the tela checkout, or in a folder you send
@@ -109,8 +109,19 @@ function newer(a, b) {
 }
 
 function findTelaExe(root) {
-  const cur = path.join(root, 'runtime', 'current', 'bin', 'tela.exe');
-  if (isFile(cur)) return cur;
+  if (!root) return null;
+  // People unpack the release zip anywhere: sometimes as runtime/current,
+  // sometimes as a bare folder whose root already holds bin/tela.exe.
+  const direct = [
+    path.join(root, 'bin', 'tela.exe'),
+    path.join(root, 'tela.exe'),
+    path.join(root, 'runtime', 'current', 'bin', 'tela.exe'),
+  ];
+  for (const p of direct) if (isFile(p)) return p;
+  // "…\bin\tela.exe" was itself picked: use the parent as the root.
+  if (path.basename(root).toLowerCase() === 'bin' && isFile(path.join(root, 'tela.exe'))) {
+    return path.join(root, 'tela.exe');
+  }
   const vers = path.join(root, 'runtime', 'versions');
   if (isDir(vers)) {
     const dirs = fs.readdirSync(vers).filter((n) => isDir(path.join(vers, n))).sort((a, b) => (newer(a, b) ? -1 : 1));
@@ -119,6 +130,15 @@ function findTelaExe(root) {
       if (isFile(exe)) return exe;
     }
   }
+  // One level down, e.g. "tela-v0.5.18\bin\tela.exe" or "release\bin\tela.exe".
+  try {
+    for (const d of fs.readdirSync(root)) {
+      const sub = path.join(root, d);
+      if (!isDir(sub)) continue;
+      const exe = path.join(sub, 'bin', 'tela.exe');
+      if (isFile(exe)) return exe;
+    }
+  } catch (_) { /* unreadable root: treat as not found */ }
   return null;
 }
 
@@ -206,6 +226,7 @@ function probeModelDirs(root) {
     CONFIG.models,
     process.env.TELA_MODELS,
     root && path.join(root, 'runtime', 'models'),
+    root && path.join(root, 'models'),
     path.join(home, '.tela', 'models'),
     path.join(home, 'Documents', 'ComfyUI', 'models'),
     path.join(home, 'ComfyUI', 'models'),
@@ -241,7 +262,9 @@ function resolveEnv() {
   const roots = probeRoots();
   const root = CONFIG.telaRoot && isFile(findTelaExe(CONFIG.telaRoot)) ? CONFIG.telaRoot : (roots[0] && roots[0].root) || '';
   const exe = root ? findTelaExe(root) : '';
-  RUNTIME = root ? path.join(root, 'runtime') : path.join(DATA_DIR, 'runtime');
+  // Bare release root (…in	ela.exe) has no runtime/ folder: keep everything beside the exe.
+  const bareRoot = exe && path.basename(root || '') && path.dirname(path.dirname(exe)) === path.resolve(root || '');
+  RUNTIME = bareRoot ? path.join(DATA_DIR, 'runtime') : (root ? path.join(root, 'runtime') : path.join(DATA_DIR, 'runtime'));
   CURRENT = path.join(RUNTIME, 'current');
   VERSIONS = path.join(RUNTIME, 'versions');
   TELA = exe || '';
@@ -806,6 +829,20 @@ function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch (_) { return null; }
 }
 
+let EXE_VERSION = null;
+// A bare release folder has no runtime/current, so ask the binary itself.
+function exeVersion() {
+  if (EXE_VERSION !== null) return EXE_VERSION;
+  EXE_VERSION = '?';
+  if (!TELA) return EXE_VERSION;
+  try {
+    const out = execFileSync(TELA, ['--version'], { timeout: 8000, windowsHide: true, encoding: 'utf8' });
+    const m = String(out).match(/(\d+\.\d+\.\d+)/);
+    if (m) EXE_VERSION = m[1];
+  } catch (_) { /* leave '?' */ }
+  return EXE_VERSION;
+}
+
 function currentVersion() {
   const vt = readText(path.join(CURRENT, 'VERSION.txt'));
   if (vt) {
@@ -815,11 +852,15 @@ function currentVersion() {
   try {
     const link = fs.readlinkSync(CURRENT);
     return path.basename(link).replace(/^v/, '');
-  } catch (_) { return '?'; }
+  } catch (_) { return exeVersion(); }
 }
 
 function listVersions() {
   const out = [];
+  if (!isDir(VERSIONS) && TELA) {
+    const v = exeVersion();
+    return [{ name: v === '?' ? 'current' : 'v' + v, path: path.dirname(path.dirname(TELA)), current: true, cuda: null, installed: null }];
+  }
   try {
     for (const e of fs.readdirSync(VERSIONS, { withFileTypes: true })) {
       if (!e.isDirectory() || !/^v/.test(e.name) || /\.staging$/.test(e.name)) continue;
@@ -1371,7 +1412,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       for (const k of ['telaRoot', 'models', 'outputs']) {
         if (typeof body[k] === 'string' && body[k].trim()) {
-          const val = body[k].trim();
+          let val = body[k].trim();
+          if (k === 'telaRoot') {
+            // Accept the inner bin folder, the exe itself, or a folder that
+            // merely contains the unpacked release.
+            if (isFile(val)) val = path.dirname(val);
+            if (path.basename(val).toLowerCase() === 'bin' && isFile(path.join(val, 'tela.exe'))) val = path.dirname(val);
+          }
           if (!isDir(val) && !isFile(val)) return json(res, 400, { error: '路径不存在：' + val });
           CONFIG[k] = val;
         }
