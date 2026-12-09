@@ -846,6 +846,20 @@ async function fetchText(url) {
   return r.text();
 }
 
+function versionRank(v) {
+  return String(v || '0').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
+}
+
+function cmpVersion(a, b) {
+  const x = versionRank(a);
+  const y = versionRank(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
 async function readManifest(me) {
   const base = updateBase(me);
   if (!base) throw new Error('未配置更新源（GitHub 仓库或本地目录）');
@@ -854,15 +868,19 @@ async function readManifest(me) {
     if (!isFile(p)) throw new Error('找不到 ' + p);
     return readJson(p);
   }
-  let lastErr = null;
-  for (const url of updateUrls(me, 'manifest.json')) {
+  // Every mirror is asked; a stale CDN can still serve an older manifest, so the
+  // newest one wins instead of "whichever endpoint answered first".
+  const urls = updateUrls(me, 'manifest.json');
+  const got = await Promise.all(urls.map(async (url) => {
     try {
       const m = JSON.parse(await fetchText(url + (url.includes('?') ? '&' : '?') + 'ts=' + Date.now()));
-      if (m && m.files) return m;
-      lastErr = new Error('manifest 内容不合法: ' + url);
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr || new Error('无法获取 manifest');
+      return m && m.files ? m : null;
+    } catch (_) { return null; }
+  }));
+  const list = got.filter(Boolean);
+  if (!list.length) throw new Error('无法获取 manifest（所有更新源都不可用）');
+  list.sort((a, b) => cmpVersion(b.version, a.version));
+  return list[0];
 }
 
 async function fetchEntry(me, name, sha) {
