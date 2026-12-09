@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.4",
+    "version":  "1.2.5",
     "released":  "2026-12-09",
     "notes":  [
-                  "顶栏新增「新版本」胶囊：启动时与每 20 分钟自动检查，有更新才亮起",
-                  "新增「反馈」入口：一键生成预填诊断信息的 GitHub Issue",
-                  "时长/步数/种子输入框收窄，四个数字框与分辨率下拉对齐"
+                  "反馈不需要 GitHub 账号：可直接用邮箱发给作者，内容自动复制到剪贴板",
+                  "反馈可一键存成 Markdown 文件（runtime feedback 目录）",
+                  "配置 contact 字段即可换成你自己的邮箱地址"
               ],
-    "generatedAt":  "2026-12-09 23:00:39",
+    "generatedAt":  "2026-12-09 23:04:16",
     "files":  {
-                  "app.js":  "35158a7a637b6b5c475ba66bcc61514bd8c0ee05f0064734cdb49fb04ce0587a",
-                  "server.js":  "c4ccd63b00200c180bec6eb461b7c3c6605e1a8f69abe0e14f1b2a5f60d5f5dd",
-                  "index.html":  "5fcde2c6f6ef19ecb137d3f1238891ce7b806b6ccf6a656803ed5272acc1fcfd",
+                  "app.js":  "bc5812c99664e4c4ef9818139c13d75b48b4b2aeb4ba688d2cfd516b7c75b7cd",
+                  "server.js":  "0810644fdabc94ac76a8a002f09cb259f5e0f691912f4651a929b1471c6cb2b4",
+                  "index.html":  "ca4ae17192607aa199aa95e65b4fbb694a8661f49647e451762344c77865c417",
                   "app.css":  "fd0fee9eb183bb39d524dda89221c310489063055e3b21b0f6305716b5fa284c"
               }
 }

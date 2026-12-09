@@ -1331,8 +1331,10 @@ function wire() {
   $('btn-self-update').onclick = () => selfUpdate('apply');
   $('btn-feedback').onclick = openFeedback;
   $('fb-close').onclick = closeFeedback;
-  $('fb-send').onclick = sendFeedback;
-  $('fb-copy').onclick = async () => { const f = feedbackBody(); const t = (f.title ? '# ' + f.title + '\n\n' : '') + (f.body || '') + '\n\n---\n### 环境\n' + f.diag; try { await navigator.clipboard.writeText(t); toast('已复制，可直接粘贴给我'); } catch (e) { toast('复制失败：' + e.message, true); } };
+  $('fb-send').onclick = openGithubIssue;
+  $('fb-mail').onclick = sendFeedback;
+  $('fb-save').onclick = saveFeedback;
+  $('fb-copy').onclick = async () => { const f = feedbackText(); const ok = await copyText('【' + (f.title || 'Tela 反馈') + '】\n\n' + f.text); toast(ok ? '已复制，可直接粘贴给作者' : '复制失败', !ok); };
   $('fb-modal').onclick = (ev) => { if (ev.target === $('fb-modal')) closeFeedback(); };
   if ($('btn-self-check')) $('btn-self-check').classList.toggle('hidden', false);
   // live command preview on any input change
@@ -1459,6 +1461,11 @@ function diagText() {
   return lines.join('\n');
 }
 
+function feedbackContact() {
+  const raw = (S.self && S.self.contact) || '';
+  return String(raw).replace(/^mailto:/i, '').trim();
+}
+
 function openFeedback() {
   const modal = $('fb-modal');
   if (!modal) return;
@@ -1466,9 +1473,11 @@ function openFeedback() {
   $('fb-body').value = '';
   $('fb-diag').value = diagText();
   const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
-  const a = $('fb-repo');
-  a.href = 'https://github.com/' + repo + '/issues';
-  $('fb-hint').textContent = '点「在 GitHub 提 Issue」会打开浏览器并预填内容，用你的 GitHub 账号提交即可（没有账号也可先「复制全部」发给我）。';
+  $('fb-repo').href = 'https://github.com/' + repo + '/issues';
+  const mail = feedbackContact();
+  $('fb-hint').textContent = mail
+    ? '不需要 GitHub 账号。点「发送给作者」会用你的邮箱客户端把内容发到 ' + mail + '；没装邮箱客户端也没关系，内容已经同时复制到剪贴板，直接粘贴到微信/QQ 发给作者即可。'
+    : '不需要 GitHub 账号：点「复制全部」后粘贴到微信/QQ 发给作者，或点「存成文件」把报告保存下来发给作者。';
   modal.classList.remove('hidden');
 }
 
@@ -1481,14 +1490,59 @@ function feedbackBody() {
   return { title, body, diag };
 }
 
-function sendFeedback() {
+function feedbackText() {
+  const { title, body, diag } = feedbackBody();
+  return { title, text: (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag };
+}
+
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch (_) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
+  }
+}
+
+async function sendFeedback() {
+  const { title, body, diag } = feedbackBody();
+  if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
+  const mail = feedbackContact();
+  const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
+  const copied = await copyText('【' + title + '】\n\n' + text);
+  if (!mail) {
+    toast(copied ? '内容已复制，粘贴发给作者即可' : '没能写入剪贴板，请手动全选复制', !copied);
+    return;
+  }
+  const subject = 'Tela 反馈：' + title;
+  const max = 1500;
+  const bodyTrim = text.length > max ? text.slice(0, max) + '\n…（完整内容已复制到剪贴板）' : text;
+  const url = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(subject) +
+              '&body=' + encodeURIComponent(bodyTrim);
+  window.location.href = url;
+  toast(copied ? '已打开邮箱；没弹出的话内容已在剪贴板，粘贴到微信发给作者即可' : '已尝试打开邮箱客户端');
+  closeFeedback();
+}
+
+async function saveFeedback() {
+  const { title, body, diag } = feedbackBody();
+  if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
+  try {
+    const r = await api('/api/feedback', { method: 'POST', body: { title, text: (body || '') + '\n\n---\n### 环境\n' + diag } });
+    toast(r && r.ok ? '已保存到 runtime\\feedback' : '保存失败', !(r && r.ok));
+  } catch (e) { toast(e.message, true); }
+}
+
+function openGithubIssue() {
   const { title, body, diag } = feedbackBody();
   if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
   const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
   const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
-  const url = 'https://github.com/' + repo + '/issues/new?title=' + encodeURIComponent(title) +
-              '&body=' + encodeURIComponent(text);
-  window.open(url, '_blank', 'noopener');
+  window.open('https://github.com/' + repo + '/issues/new?title=' + encodeURIComponent(title) +
+              '&body=' + encodeURIComponent(text), '_blank', 'noopener');
   closeFeedback();
 }
 

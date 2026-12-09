@@ -816,6 +816,7 @@ function selfUpdateState() {
     updateAvailable: !!me.updateAvailable,
     checkedAt: me.checkedAt || '',
     canRestart: true,
+    contact: CONFIG.updateContact || me.contact || '',
   };
 }
 
@@ -1353,6 +1354,20 @@ const server = http.createServer(async (req, res) => {
       const dir = map[body.which] || OUTPUTS;
       execFile('explorer.exe', [dir], () => {});
       return json(res, 200, { ok: true });
+    }
+
+    if (p === '/api/feedback' && req.method === 'POST') {
+      // Drop a Markdown copy of the report on disk. Users without a GitHub
+      // account can then send the file (or its text) any way they like.
+      const body = await readJsonBody(req, 512 * 1024);
+      const title = String(body.title || 'feedback').slice(0, 120);
+      const text = String(body.text || '');
+      const dir = path.join(DATA_DIR, 'feedback');
+      fs.mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+      const file = path.join(dir, 'feedback-' + stamp + '.md');
+      fs.writeFileSync(file, '# ' + title + '\n\n' + text + '\n', 'utf8');
+      return json(res, 200, { ok: true, path: file, dir });
     }
 
     if (p === '/api/upload' && req.method === 'POST') {
