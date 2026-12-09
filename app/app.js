@@ -104,6 +104,7 @@ async function loadState() {
   const st = await api('/api/state');
   S.version = st.version;
   S.models = st.models;
+  setTimeout(() => { try { ensureTurboLora(); } catch (_) {} }, 0);
   S.modes = st.modes || [];
   S.env = st.env || {};
   S.outputs = st.outputs || [];
@@ -379,12 +380,71 @@ function setMode(mode) {
   syncAudio();
   updateSecondsHint();
   updateSizeHint();
+  ensureTurboLora();
   updateCmdPreview();
 }
 
 // ------------------------------------------------- mode-aware field visibility
 const DISTILLED = /turbo|8step|4step|6step|lcm|lightx2v|distill|dmd|hyper/i;
 
+// The INT4 base is trained for 20+ steps; anything near 8 steps only works with a
+// distilled LoRA on top. Selecting the canonical one for the current mode is the
+// difference between "usable" and "wasted render", so do it without asking and
+// shout when the file is missing.
+const TURBO_LORAS = {
+  ref: ['minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16', 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16', 'minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16'],
+  fl2v: ['minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16', 'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16'],
+};
+
+function turboKeyFor(mode) {
+  if (/^(t2v|i2v)$/.test(mode)) return 'fl2v';
+  if (/^(ref2va|refv2v|r2i)$/.test(mode)) return 'ref';
+  return null;
+}
+
+function findTurboLora(mode) {
+  const key = turboKeyFor(mode);
+  if (!key) return null;
+  const list = (S.models && S.models.loras) || [];
+  for (const want of TURBO_LORAS[key]) {
+    const hit = list.find((x) => x.name === want + '.safetensors') || list.find((x) => x.name === want);
+    if (hit) return hit.name;
+  }
+  return null;
+}
+
+// Called after the catalogue arrives and whenever the mode changes.
+function ensureTurboLora() {
+  const key = turboKeyFor(S.mode);
+  if (!key) { renderLoraWarn(); return; }
+  const want = findTurboLora(S.mode);
+  if (!want) { renderLoraWarn(); return; }
+  const empty = S.loras.length === 0;
+  const ours = S.loras.length === 1 && S.loraAuto && S.loras[0].name === S.loraAuto;
+  if (!S.loraTouched && (empty || ours) && (!ours || S.loras[0].name !== want)) {
+    S.loras = [{ name: want, strength: 1, how: 'branch' }];
+    S.loraAuto = want;
+    renderLoraChips();
+    syncSampler();
+  }
+  renderLoraWarn();
+}
+function renderLoraWarn() {
+  const el = $('loraWarn');
+  if (!el) return;
+  const key = turboKeyFor(S.mode);
+  const msgs = [];
+  if (key && !findTurboLora(S.mode)) {
+    msgs.push('找不到推荐的 8 步 LoRA（' + TURBO_LORAS[key][0] + '），Int4 底座跑少步质量会明显下降');
+  } else if (key && !hasDistilledLora() && Number($('steps').value) <= 8) {
+    msgs.push('当前 ' + $('steps').value + ' 步但没有蒸馏 LoRA，建议挂上 8 步 LoRA 或把步数提到 20 以上');
+  } else if (key && hasDistilledLora() && Number($('steps').value) > 12) {
+    msgs.push('挂了 8 步 LoRA 却在跑 ' + $('steps').value + ' 步，8 步就够了');
+  }
+  el.textContent = msgs.join('；');
+  el.classList.toggle('hidden', !msgs.length);
+  el.classList.toggle('warnstrong', msgs.length > 0);
+}
 function hasDistilledLora() {
   return S.loras.some((l) => DISTILLED.test(String(l.name || l.path || '')));
 }

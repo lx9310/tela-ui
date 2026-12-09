@@ -1,17 +1,17 @@
 {
-    "version":  "1.2.23",
+    "version":  "1.2.24",
     "released":  "2026-12-10",
     "notes":  [
-                  "反馈默认直达 Issues：通道可用时按钮就是「直接提交」，不再退回邮箱",
-                  "新增六段式提示词助手：一句话 → 官方结构（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music）",
-                  "可接本地 Ollama 或任意 OpenAI 兼容接口来真正改写，没配模型时按骨架铺好再手改",
-                  "提交额度从每小时 8 条放宽到 20 条"
+                  "LoRA 区默认自动挂上本模式对应的 8 步加速 LoRA（参考类 v1.1_768p，文生/图生 v1.0_768p）",
+                  "切换模式会自动换成对应 LoRA；一旦你手动改过就不再插手",
+                  "找不到加速 LoRA、或 8 步以内没挂蒸馏 LoRA 时，LoRA 下方会红字提醒",
+                  "挂了 8 步 LoRA 却在跑十几步也会提示，避免白烧算力"
               ],
-    "generatedAt":  "2026-12-10 00:37:16",
+    "generatedAt":  "2026-12-10 00:44:06",
     "files":  {
-                  "app.js":  "ca58e8e797eec05565005fff3ac13b137a5d5c02cba8e5f1cc74ac538719c127",
+                  "app.js":  "3bda5986e33c186284bf965db079e816664df3902a8f02ee42965b0a178cdaff",
                   "server.js":  "0000dd89cc4cada1e89cc124098309b4520efe930b2f29cb38d552bec2dedc33",
-                  "index.html":  "8222b5fb96d459b86f77e3f9458cd28749b6374db1f4c5384694a699b2caca01",
-                  "app.css":  "743de237510a77f8630ec859e66f94b63fed23f40282dcba948c783a84a96348"
+                  "index.html":  "d93c31dd25421dd1f216a07ce6b959ca0896aae456c22026b56f44551e94a41c",
+                  "app.css":  "88ec90ca041d90fa5acf6a3293175f87e2e0c546c7ae405688b4bec0dea34714"
               }
 }
