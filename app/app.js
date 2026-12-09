@@ -920,10 +920,28 @@ function attachZoom(stage, media, onPct) {
   return { reset, scale: () => scale };
 }
 
+// Detaching a <video> from the DOM does not stop it playing in Chromium: the
+// element keeps decoding (and sounding) until it is collected. Always stop the
+// old media explicitly before swapping in a new one, otherwise preview + the
+// big-view can play the same clip on top of each other.
+function stopMedia(root) {
+  if (!root) return;
+  for (const el of root.querySelectorAll('video,audio')) {
+    try {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    } catch (_) {}
+  }
+}
+
 function showResult(file) {
   const box = $('result');
   $('zoombadge').classList.add('hidden');
-  if (!file) { box.innerHTML = '<div class="empty">还没有产物</div>'; return; }
+  if (!file) { stopMedia(box); box.innerHTML = '<div class="empty">还没有产物</div>'; return; }
+  if (S.shownName === file.name && box.querySelector('video,audio,img')) return;
+  S.shownName = file.name;
+  stopMedia(box);
   const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
   const kind = file.kind || (/\.(png|jpe?g|webp)$/i.test(file.name) ? 'image' : /\.(wav|mp3)$/i.test(file.name) ? 'audio' : 'video');
   let media = '';
@@ -974,6 +992,8 @@ function showLightbox() {
   LB.file = file;
   const body = $('lb-body');
   const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  stopMedia(result);
+  stopMedia(body);
   body.innerHTML = '';
   let media;
   if (file.kind === 'image') { media = document.createElement('img'); }
@@ -992,6 +1012,7 @@ function showLightbox() {
 }
 
 function closeLightbox() {
+  stopMedia($('lb-body'));
   $('lightbox').classList.add('hidden');
   $('lb-body').innerHTML = '';
   LB.file = null;
@@ -1190,6 +1211,7 @@ function connectSSE() {
       if (m.job && m.job.kind === 'render') {
         loadState().then(() => {
           const out = S.outputs.find((f) => f.name === (m.job.meta.output || {}).name);
+          S.shownName = null;
           if (out) showResult(out);
           else if (S.outputs.length) showResult(S.outputs[0]);
         });
