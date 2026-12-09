@@ -1,12 +1,12 @@
 {
-    "version":  "1.2.12",
+    "version":  "1.2.13",
     "released":  "2026-12-09",
     "notes":  [
                   "新增「自动扫描」：一次扫描各盘，自动找到 tela 引擎目录与模型目录，勾选即用",
                   "支持 release 直装的引擎目录（bin\\tela.exe 在根目录），不再要求 runtime\\current",
                   "反馈面板隐藏作者专用设置，普通用户只看到「存成文件 / 复制全部 / 发送给作者」"
               ],
-    "generatedAt":  "2026-12-09 23:33:34",
+    "generatedAt":  "2026-12-09 23:34:02",
     "files":  {
                   "app.js":  "b812ba45db63235f972402aa07496c923fa384d8ca88cfa577a865785b81fcd7",
                   "server.js":  "570de115a2f313467e3209f198be81f54814cbc0744707d9b2fb9b08e2be951b",
