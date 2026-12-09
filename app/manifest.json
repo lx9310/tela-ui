@@ -1,15 +1,16 @@
 {
-    "version":  "1.2.16",
+    "version":  "1.2.17",
     "released":  "2026-12-09",
     "notes":  [
-                  "修复便携版误报「未找到 update.ps1」：现在会找到随包附带的 deploy/update.ps1",
-                  "区分三种引擎形态（安装版 / 解压版 / 源码），横幅按形态给对应说明",
-                  "解压版与源码目录不再显示可点的「立即升级」，避免升到一半用不上"
+                  "更新检查加 8–15 秒超时，网络不通时不再卡住",
+                  "连不上时给出中文原因（逐镜像列出 HTTP 状态/超时/连接重置），不再只显示 fetch failed",
+                  "新增 gh-proxy / ghfast 两个备用镜像，国内网络更容易连通",
+                  "更新日志不再重复堆叠：同一版本只显示一次"
               ],
-    "generatedAt":  "2026-12-09 23:47:04",
+    "generatedAt":  "2026-12-09 23:55:45",
     "files":  {
-                  "app.js":  "868806f9e1672aaa729448f3a865d0ba86aefabcf4f94e33c9cca86e8132404f",
-                  "server.js":  "290112d8787964898b7cf1c7c82256e5166c739ec0dff3817f8efeb00b7dc9d3",
+                  "app.js":  "e7a9df0105368b57bbc9822f30476c524a8e0b7cf8fdefce54a477b2ae244d10",
+                  "server.js":  "879408f05d9b3e5ee91a6a2d9705b1d7a2c804a3fa981567ec7c4634c0c65585",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
                   "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
               }

@@ -1161,21 +1161,39 @@ async function resolveHead(me) {
 function updateUrls(me, name, sha) {
   if (me.source) return [me.source];
   const ref = sha || me.branch;
-  const list = [
-    'https://raw.githubusercontent.com/' + me.repo + '/' + ref + '/app/' + name,
-  ];
+  const raw = 'https://raw.githubusercontent.com/' + me.repo + '/' + ref + '/app/' + name;
+  const list = [raw];
   if (me.branch) {
     list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + ref + '/app/' + name);
     list.push('https://raw.githack.com/' + me.repo + '/' + ref + '/app/' + name);
     list.push('https://raw.gitmirror.com/' + me.repo + '/' + ref + '/app/' + name);
+    // Plain-HTTP relay mirrors: last resort for networks where TLS to the CDNs
+    // above is blocked. They re-serve the same raw bytes.
+    list.push('https://gh-proxy.com/' + raw);
+    list.push('https://ghfast.top/' + raw);
   }
   return list;
 }
 
-async function fetchText(url) {
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
-  return r.text();
+// Never let a hung socket stall the update check: every request gets a deadline
+// and the caller sees a plain-language reason instead of undici's "fetch failed".
+async function fetchText(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms || 8000);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.text();
+  } catch (e) {
+    const why = e && e.name === 'AbortError' ? '超时' : (e && e.cause && e.cause.code) || (e && e.code) || (e && e.message) || 'unknown';
+    throw new Error(why);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mirrorName(url) {
+  try { return new URL(url).host; } catch (_) { return url.slice(0, 24); }
 }
 
 function versionRank(v) {
@@ -1204,14 +1222,21 @@ async function readManifest(me) {
   // newest one wins instead of "whichever endpoint answered first".
   const sha = await resolveHead(me);
   const urls = updateUrls(me, 'manifest.json', sha);
+  const errors = [];
   const got = await Promise.all(urls.map(async (url) => {
     try {
-      const m = JSON.parse(await fetchText(url + (url.includes('?') ? '&' : '?') + 'ts=' + Date.now()));
+      const m = JSON.parse(await fetchText(url + (url.includes('?') ? '&' : '?') + 'ts=' + Date.now(), 9000));
       return m && m.files ? m : null;
-    } catch (_) { return null; }
+    } catch (e) {
+      errors.push(mirrorName(url) + ': ' + (e && e.message ? e.message : 'failed'));
+      return null;
+    }
   }));
   const list = got.filter(Boolean);
-  if (!list.length) throw new Error('无法获取 manifest（所有更新源都不可用）');
+  if (!list.length) {
+    throw new Error('连不上更新服务器（已试 ' + urls.length + ' 个镜像：' + errors.join('；') +
+      '）。国内网络可挂代理，或把更新源换成本地目录后重试。');
+  }
   list.sort((a, b) => cmpVersion(b.version, a.version));
   return list[0];
 }
@@ -1226,7 +1251,7 @@ async function fetchEntry(me, name, sha) {
   let lastErr = null;
   for (const url of updateUrls(me, name)) {
     try {
-      const r = await fetch(url, { cache: 'no-store' });
+      const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
       const buf = Buffer.from(await r.arrayBuffer());
       const got = crypto.createHash('sha256').update(buf).digest('hex');

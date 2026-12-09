@@ -1445,8 +1445,13 @@ function renderChangelog(r) {
   const notes = Array.isArray(r.notes) ? r.notes : [];
   if (!notes.length && !r.available) return;
   const ver = r.available ? r.latest : r.current;
+  // The log box is shared and every poll lands here, so replace the previous
+  // block instead of stacking another copy underneath it.
+  const box = $('upd-log');
+  const stamp = 'v' + ver + '|' + (r.released || '') + '|' + (r.available ? 'new' : 'installed');
+  if (box && box.dataset.changelog === stamp) return;
+  if (box) { clearLog('upd-log'); box.dataset.changelog = stamp; }
   const head = '── v' + ver + (r.released ? ' · ' + r.released : '') + (r.available ? ' · 新版本' : ' · 已安装') + ' ──';
-  appendLog('upd-log', '');
   appendLog('upd-log', head);
   notes.forEach((n) => appendLog('upd-log', '  · ' + n));
   if (!r.available) appendLog('upd-log', '  （当前已是该版本）');
