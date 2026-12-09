@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.3",
+    "version":  "1.2.4",
     "released":  "2026-12-09",
     "notes":  [
-                  "更新说明并入升级页原有的日志区，不再弹出独立卡片",
-                  "生成面板整体收紧间距，首尾帧/参考素材无需滚动即可见",
-                  "下拉框高度与行高重新对齐，文字不再被裁切"
+                  "顶栏新增「新版本」胶囊：启动时与每 20 分钟自动检查，有更新才亮起",
+                  "新增「反馈」入口：一键生成预填诊断信息的 GitHub Issue",
+                  "时长/步数/种子输入框收窄，四个数字框与分辨率下拉对齐"
               ],
-    "generatedAt":  "2026-12-09 22:55:00",
+    "generatedAt":  "2026-12-09 23:00:39",
     "files":  {
-                  "app.js":  "b5eec979c0b1f74358afdace12f422637e8f196e348eec669d97ffcd178bd9b4",
+                  "app.js":  "35158a7a637b6b5c475ba66bcc61514bd8c0ee05f0064734cdb49fb04ce0587a",
                   "server.js":  "c4ccd63b00200c180bec6eb461b7c3c6605e1a8f69abe0e14f1b2a5f60d5f5dd",
-                  "index.html":  "4c08676c4f694aa39346e00d962d4c12c8d9480e32e45638fa0c970252ca799c",
-                  "app.css":  "b2406fe282f2c60e97b8defc3b764c60f7a56a0e8ed6bd64169a3dd2674651ed"
+                  "index.html":  "5fcde2c6f6ef19ecb137d3f1238891ce7b806b6ccf6a656803ed5272acc1fcfd",
+                  "app.css":  "fd0fee9eb183bb39d524dda89221c310489063055e3b21b0f6305716b5fa284c"
               }
 }

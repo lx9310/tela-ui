@@ -1327,8 +1327,13 @@ function wire() {
     startUpdate('run');
   };
   // self update (this UI's own source)
-  $('btn-self-check').onclick = () => selfUpdate('check');
+  $('btn-self-check').onclick = () => pollUiUpdate(false);
   $('btn-self-update').onclick = () => selfUpdate('apply');
+  $('btn-feedback').onclick = openFeedback;
+  $('fb-close').onclick = closeFeedback;
+  $('fb-send').onclick = sendFeedback;
+  $('fb-copy').onclick = async () => { const f = feedbackBody(); const t = (f.title ? '# ' + f.title + '\n\n' : '') + (f.body || '') + '\n\n---\n### 环境\n' + f.diag; try { await navigator.clipboard.writeText(t); toast('已复制，可直接粘贴给我'); } catch (e) { toast('复制失败：' + e.message, true); } };
+  $('fb-modal').onclick = (ev) => { if (ev.target === $('fb-modal')) closeFeedback(); };
   if ($('btn-self-check')) $('btn-self-check').classList.toggle('hidden', false);
   // live command preview on any input change
   document.addEventListener('input', (ev) => {
@@ -1392,7 +1397,101 @@ async function selfUpdate(action) {
   } catch (e) { toast(e.message, true); }
 }
 
-// ------------------------------------------------------------------ splash
+// ------------------------------------------------------------------ update pill
+// Quietly ask the update source whether a newer UI exists, and surface it in
+// the header. Runs on boot and then every 20 minutes.
+const UPDATE_POLL_MS = 20 * 60 * 1000;
+let updTimer = 0;
+
+function showUpdatePill(latest) {
+  const pill = $('badge-upd');
+  if (!pill) return;
+  if (!latest) { pill.classList.add('hidden'); pill.textContent = ''; return; }
+  pill.textContent = '新版本 v' + latest;
+  pill.classList.remove('hidden');
+}
+
+async function pollUiUpdate(silent) {
+  try {
+    const r = await api('/api/self-update', { method: 'POST', body: { action: 'check' } });
+    if (!r || !r.ok) { if (!silent) toast((r && r.error) || '检查失败', true); return r; }
+    showUpdatePill(r.available ? r.latest : '');
+    if (!silent) {
+      applySelfUpdate({
+        version: r.current, latest: r.latest, updateAvailable: r.available,
+        repo: S.self && S.self.repo, branch: S.self && S.self.branch, configured: true,
+      });
+      renderChangelog(r);
+    }
+    return r;
+  } catch (e) { if (!silent) toast(e.message, true); }
+}
+
+function startUpdateWatch() {
+  pollUiUpdate(true);
+  clearInterval(updTimer);
+  updTimer = setInterval(() => pollUiUpdate(true), UPDATE_POLL_MS);
+  const pill = $('badge-upd');
+  if (pill) {
+    pill.onclick = async () => {
+      showView('update');
+      await pollUiUpdate(false);
+    };
+  }
+}
+
+// ------------------------------------------------------------------ feedback
+// Builds a prefilled GitHub issue: the user's words plus a short snapshot of
+// their environment, so reports are actionable without extra back-and-forth.
+function diagText() {
+  const gpu = (S.perf && S.perf.gpu && S.perf.gpu.name) || (S.env && S.env.found ? '' : '');
+  const lines = [
+    '- 界面版本：' + ((S.self && S.self.version) || '—'),
+    '- 引擎版本：' + (S.version || '—'),
+    '- 显卡：' + (gpu || '—'),
+    '- 系统：' + navigator.userAgent,
+    '- 引擎路径：' + ((S.env && S.env.exe) || '—'),
+    '- 模型目录：' + ((S.env && S.env.models) || '—'),
+    '- 当前模式：' + S.mode,
+  ];
+  const tail = [...document.querySelectorAll('#log > div')].slice(-12).map((d) => d.textContent);
+  if (tail.length) lines.push('', '最近日志：', '```', ...tail, '```');
+  return lines.join('\n');
+}
+
+function openFeedback() {
+  const modal = $('fb-modal');
+  if (!modal) return;
+  $('fb-title').value = '';
+  $('fb-body').value = '';
+  $('fb-diag').value = diagText();
+  const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
+  const a = $('fb-repo');
+  a.href = 'https://github.com/' + repo + '/issues';
+  $('fb-hint').textContent = '点「在 GitHub 提 Issue」会打开浏览器并预填内容，用你的 GitHub 账号提交即可（没有账号也可先「复制全部」发给我）。';
+  modal.classList.remove('hidden');
+}
+
+function closeFeedback() { const m = $('fb-modal'); if (m) m.classList.add('hidden'); }
+
+function feedbackBody() {
+  const title = $('fb-title').value.trim();
+  const body = $('fb-body').value.trim();
+  const diag = $('fb-diag').value.trim();
+  return { title, body, diag };
+}
+
+function sendFeedback() {
+  const { title, body, diag } = feedbackBody();
+  if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
+  const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
+  const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
+  const url = 'https://github.com/' + repo + '/issues/new?title=' + encodeURIComponent(title) +
+              '&body=' + encodeURIComponent(text);
+  window.open(url, '_blank', 'noopener');
+  closeFeedback();
+}
+
 // Full-screen intro video; the UI is already loaded behind it, so skipping or
 // finishing both land on a ready console with no extra wait.
 function runSplash() {
@@ -1462,6 +1561,7 @@ function bindRecentPanel() {
 // ------------------------------------------------------------------ boot
 (async function boot() {
   wire();
+  startUpdateWatch();
   bindLightbox();
   bindRecentPanel();
   setMode('t2v');

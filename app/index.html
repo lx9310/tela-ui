@@ -25,7 +25,9 @@
     <span class="badge dim" id="badge-disk">—</span>
   </div>
   <div class="topbar-actions">
+    <button class="btn upd-pill hidden" id="badge-upd" title="发现新版本，点击查看更新内容"></button>
     <button class="btn ghost" id="btn-refresh" title="重新读取状态">刷新</button>
+    <button class="btn ghost" id="btn-feedback" title="提交问题或建议">反馈</button>
     <button class="btn ghost" id="btn-reveal-outputs">打开输出目录</button>
   </div>
 </header>
@@ -92,16 +94,16 @@
           <div class="chips" id="ratios"></div>
         </div>
 
-        <div class="grid4">
+        <div class="grid4 tight">
           <div class="field">
             <label>分辨率</label>
             <select id="tier"></select>
             <div class="hint" id="sizeHint"></div>
           </div>
           <div class="field">
-            <label>时长（秒）<span class="hint">24 fps</span></label>
+            <label>时长（秒）</label>
             <input id="seconds" type="number" value="3" min="1" max="30" step="1">
-            <div class="hint" id="secHint">= 73 帧 · 3.0 秒</div>
+            <div class="hint" id="secHint">= 73 帧 · 3.04 秒</div>
           </div>
           <div class="field">
             <label>步数</label>
@@ -391,6 +393,35 @@
     <div class="dz-icon">⇣</div>
     <div class="dz-title">松开即上传</div>
     <div class="dz-sub" id="dropzoneHint">图片 / 视频 / 音频会作为参考素材加入</div>
+  </div>
+</div>
+
+<div class="modal hidden" id="fb-modal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span>反馈问题 / 提建议</span>
+      <button class="btn mini ghost" id="fb-close">关闭</button>
+    </div>
+    <div class="modal-body">
+      <label class="fld">
+        <span>一句话标题</span>
+        <input id="fb-title" type="text" placeholder="例如：参考图上传后画面没有变化">
+      </label>
+      <label class="fld">
+        <span>详细描述（期望什么、实际什么、怎么复现）</span>
+        <textarea id="fb-body" rows="5" placeholder="我用的是首尾帧模式，上传了两张图，长度 3 秒……"></textarea>
+      </label>
+      <label class="fld">
+        <span>自动附带的诊断信息（可直接编辑）</span>
+        <textarea id="fb-diag" rows="6" spellcheck="false"></textarea>
+      </label>
+      <div class="fb-hint" id="fb-hint"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="fb-copy">复制全部</button>
+      <a class="btn ghost" id="fb-repo" target="_blank" rel="noopener">看看已有 Issue</a>
+      <button class="btn primary" id="fb-send">在 GitHub 提 Issue</button>
+    </div>
   </div>
 </div>
 
