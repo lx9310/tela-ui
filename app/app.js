@@ -340,10 +340,68 @@ function setMode(mode) {
   $('audio').disabled = isImage;
   // refs kind visibility
   pickDefaultCheckpoint();
+  syncModeFields();
   syncSampler();
   syncAudio();
   updateSecondsHint();
   updateSizeHint();
+  updateCmdPreview();
+}
+
+// ------------------------------------------------- mode-aware field visibility
+const DISTILLED = /turbo|8step|4step|6step|lcm|lightx2v|distill|dmd|hyper/i;
+
+function hasDistilledLora() {
+  return S.loras.some((l) => DISTILLED.test(String(l.name || l.path || '')));
+}
+
+// Video checkpoints in this build are CFG-distilled, so guidance is pinned to 1 and a
+// negative prompt would do nothing; the same holds for any distilled LoRA on stills.
+function mustCfg1() {
+  return !isImageMode() || hasDistilledLora();
+}
+
+const REF_HINT = {
+  t2v: '这个模式不需要参考素材',
+  i2v: '首帧：决定画面起点的图片',
+  flf2v: '首帧 + 尾帧：给定起点和终点',
+  ref2va: '参考图 / 视频 / 音频：人物、场景、音色',
+  refv2v: '参考视频：动作与镜头',
+  still: '这个模式不需要参考素材',
+  r2i: '参考图：按它改写画面',
+};
+
+function syncModeFields() {
+  const img = isImageMode();
+  const lock = mustCfg1();
+  const cfgRow = $('row-cfg');
+  const negWrap = $('neg-wrap');
+  const audioRow = $('row-audio');
+  const refsWrap = $('refs-wrap');
+  if (lock) {
+    $('cfg').value = '1';
+    if (cfgRow) cfgRow.classList.add('off');
+    if (negWrap) negWrap.classList.add('off');
+  } else {
+    if (cfgRow) cfgRow.classList.remove('off');
+    if (negWrap) negWrap.classList.remove('off');
+  }
+  const cfgHint = $('cfgHint');
+  if (cfgHint) cfgHint.textContent = lock ? '固定 1（蒸馏权重）' : '> 1 才启用负向提示词';
+  if (audioRow) audioRow.classList.toggle('off', img);
+
+  const wantsRefs = !(S.mode === 't2v' || S.mode === 'still');
+  if (refsWrap) refsWrap.classList.toggle('off', !wantsRefs);
+  const label = $('refsLabel');
+  if (label) label.textContent = REF_HINT[S.mode] || '参考素材';
+  if (wantsRefs) {
+    const wantKind = (S.mode === 'i2v' || S.mode === 'flf2v') ? 'first' : 'ref';
+    if ($('refKind').value !== wantKind) $('refKind').value = wantKind;
+  }
+  // keep S.refs in sync with what the mode actually accepts
+  if (!wantsRefs && S.refs.length) { S.refs = []; renderRefChips(); }
+  const dz = $('dropzoneHint');
+  if (dz) dz.textContent = wantsRefs ? '松开即作为「' + REF_LABEL[$('refKind').value] + '」加入' : '当前模式不需要参考素材';
   updateCmdPreview();
 }
 
@@ -504,7 +562,7 @@ function renderLoraChips() {
       + '<button data-i="' + i + '" title="移除">×</button></span>';
   }).join('');
   for (const b of box.querySelectorAll('button')) {
-    b.onclick = () => { S.loras.splice(Number(b.dataset.i), 1); renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview(); };
+    b.onclick = () => { S.loras.splice(Number(b.dataset.i), 1); renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview(); };
   }
 }
 
@@ -746,6 +804,8 @@ function showResult(file) {
     + '<button class="btn mini danger" id="btn-del-out">删除</button></div>';
   const mediaEl = box.querySelector('.zoomable');
   if (mediaEl) {
+    mediaEl.draggable = false;
+    mediaEl.addEventListener('dragstart', (e) => e.preventDefault());
     attachZoom(box, mediaEl, (p) => {
       const badge = $('zoombadge');
       badge.textContent = p + '%';
@@ -783,6 +843,8 @@ function showLightbox() {
   else if (file.kind === 'audio') { media = document.createElement('audio'); media.controls = true; }
   else { media = document.createElement('video'); media.controls = true; media.autoplay = true; media.loop = true; }
   media.src = url;
+  media.draggable = false;
+  media.addEventListener('dragstart', (e) => e.preventDefault());
   body.appendChild(media);
   $('lb-name').textContent = file.name + '  ·  ' + fmtBytes(file.size)
     + '  ·  (' + (LB.index + 1) + '/' + LB.list.length + ')';
@@ -1050,7 +1112,7 @@ function wire() {
     if (S.loras.some((l) => l.name === name)) { toast('已添加过了'); return; }
     const quantized = /int4|nvfp4/i.test($('checkpoint').value);
     S.loras.push({ name, strength: Number($('loraStrength').value || 1), how: quantized ? 'branch' : 'fold' });
-    renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview();
+    renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
   };
   $('btn-lora-turbo').onclick = () => {
     const list = S.models ? S.models.loras : [];
@@ -1060,7 +1122,7 @@ function wire() {
     if (!hit) { toast('没找到加速 LoRA', true); return; }
     S.loras = [{ name: hit.name, strength: 1, how: 'branch' }];
     $('steps').value = 8;
-    renderLoraChips(); syncSampler(); syncAudio(); updateCmdPreview();
+    renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
     toast('已载入 ' + hit.name.replace(/\.safetensors$/i, ''));
   };
   // refs
@@ -1084,6 +1146,60 @@ function wire() {
     addRef($('refKind').value, p);
     $('pathInput').value = '';
   };
+
+  // ---------------------------------------------------- drag & drop anywhere
+  const IMG_EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
+  const hasFiles = (e) => {
+    try { return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0); }
+    catch (_) { return false; }
+  };
+  let dropDepth = 0;
+  const showDrop = (on) => {
+    const dz = $('dropzone');
+    if (dz) dz.classList.toggle('hidden', !on);
+    document.body.classList.toggle('dragging-file', on);
+  };
+
+  async function uploadDropped(files) {
+    if (!files || !files.length) return;
+    // dropping a still into a text-to-video session is almost always meant as a first frame
+    const first = files[0];
+    const looksImage = /^image\//.test(first.type) || IMG_EXT.test(first.name);
+    if (looksImage && (S.mode === 't2v')) {
+      setMode('i2v');
+      toast('已切到「图生视频」，图片作为首帧');
+    } else if (looksImage && S.mode === 'still') {
+      setMode('r2i');
+      toast('已切到「参考转图」，图片作为参考图');
+    }
+    const kind = ($('refs-wrap') || {}).classList.contains('off') ? 'first' : $('refKind').value;
+    let added = 0;
+    for (const f of files) {
+      try {
+        const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        addRef(kind, j.path);
+        added++;
+      } catch (e) { toast('上传失败：' + f.name + ' — ' + e.message, true); }
+    }
+    if (added) toast('已加入 ' + added + ' 个参考素材');
+  }
+
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dropDepth++; showDrop(true); });
+  window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dropDepth--; if (dropDepth <= 0) { dropDepth = 0; showDrop(false); } });
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dropDepth = 0; showDrop(false);
+    await uploadDropped(e.dataTransfer.files);
+  });
+  // A loaded picture should never start the browser's own "drag the file out" gesture.
+  window.addEventListener('dragstart', (e) => {
+    const t = e.target;
+    if (t && /^(IMG|VIDEO|CANVAS)$/.test(t.tagName)) e.preventDefault();
+  });
   // run
   $('btn-run').onclick = startRender;
   $('btn-cancel').onclick = cancelJob;

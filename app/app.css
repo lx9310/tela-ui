@@ -839,3 +839,31 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
   position: relative; top: 1px;
 }
 .ui-ver:empty { display: none; }
+/* ---------------------------------------------- drop target + no drag-out */
+.dropzone {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(91, 91, 214, .16);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.dropzone.hidden { display: none; }
+.dz-inner {
+  padding: 42px 64px; border-radius: 24px; text-align: center;
+  border: 2px dashed rgba(91, 91, 214, .55);
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 30px 80px rgba(60, 60, 130, .22);
+  animation: dzIn .22s ease both;
+}
+@keyframes dzIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+.dz-icon { font-size: 40px; line-height: 1; color: var(--accent); }
+.dz-title { margin-top: 8px; font-weight: 700; font-size: 18px; color: var(--ink); }
+.dz-sub { margin-top: 6px; font-size: 13px; color: var(--muted); }
+
+/* a dropped/loaded picture should never start a native "drag the file out" gesture */
+.result img, .result video, .thumb img, .thumb video, #lb-body img, #lb-body video {
+  -webkit-user-drag: none; user-select: none; -drag: none;
+}
+body.dragging-file .panel { transition: box-shadow .2s ease; }
+
+.field.off { display: none; }

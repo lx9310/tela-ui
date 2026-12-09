@@ -132,15 +132,16 @@
             </select>
             <div class="hint" id="samplerHint"></div>
           </div>
-          <div class="field">
+          <div class="field" id="row-cfg">
             <label>CFG</label>
             <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
+            <div class="hint" id="cfgHint"></div>
           </div>
           <div class="field">
             <label>Shift</label>
             <input id="shift" type="text" placeholder="12/3">
           </div>
-          <div class="field">
+          <div class="field" id="row-audio">
             <label>音频</label>
             <select id="audio">
               <option value="generate">生成对白/音效</option>
@@ -164,8 +165,8 @@
           <div class="chips" id="loraChips"></div>
         </div>
 
-        <div class="field">
-          <label>参考素材</label>
+        <div class="field" id="refs-wrap">
+          <label id="refsLabel">参考素材</label>
           <div class="inline wrap">
             <select id="refKind">
               <option value="ref">参考图 / 视频 / 音频</option>
@@ -178,6 +179,7 @@
             <input type="file" id="fileInput" class="hidden" multiple>
             <input id="pathInput" type="text" placeholder="或粘贴本机绝对路径，回车添加" style="flex:1;min-width:220px">
           </div>
+          <div class="hint">也可以把图片 / 视频 / 音频直接拖进这个窗口任意位置</div>
           <div class="chips" id="refChips"></div>
         </div>
 
@@ -383,6 +385,14 @@
     <button class="btn mini danger" id="lb-close">关闭</button>
   </div>
   <div class="lb-body" id="lb-body"></div>
+</div>
+
+<div class="dropzone hidden" id="dropzone">
+  <div class="dz-inner">
+    <div class="dz-icon">⇣</div>
+    <div class="dz-title">松开即上传</div>
+    <div class="dz-sub" id="dropzoneHint">图片 / 视频 / 音频会作为参考素材加入</div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
