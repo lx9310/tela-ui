@@ -6,7 +6,7 @@
                   "指定 bin 文件夹或 tela.exe 本身也能用，会自动往上找",
                   "没有 runtime\\\\current 时改由 tela.exe --version 读出引擎版本"
               ],
-    "generatedAt":  "2026-12-09 23:28:02",
+    "generatedAt":  "2026-12-09 23:28:27",
     "files":  {
                   "app.js":  "5920c306ed2332e9b7ea42de1447c01dca9f532be759b17c89d406ec03bf8937",
                   "server.js":  "9192dacb12b5c050e75f2f6c14dd09f584a424b34aefd81b99c9e6cb157d3429",
