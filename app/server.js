@@ -984,6 +984,55 @@ function startJob(kind, label, exe, args, meta) {
 // The engine hands back whatever the audio VAE decoded: one clip comes out at
 // -7 LUFS and clips, the next is near-silence at -40 LUFS. There is no audio
 // normalisation flag, so level-match here unless the user turned it off.
+
+// ---------------------------------------------------------------- posters
+// A grid of <video> elements chokes the compositor; a cached JPEG frame per clip
+// keeps the gallery instant and only loads the real file when it is opened.
+const POSTER_DIR = path.join(DATA_DIR, 'posters');
+const posterBusy = new Map();
+let posterChain = Promise.resolve();
+
+function posterKey(full) {
+  try {
+    const st = fs.statSync(full);
+    return crypto.createHash('sha1').update(full + '|' + st.size + '|' + Math.round(st.mtimeMs)).digest('hex').slice(0, 20) + '.jpg';
+  } catch (_) { return null; }
+}
+
+function posterSpawn(full, dest) {
+  return new Promise((resolve) => {
+    try { fs.mkdirSync(POSTER_DIR, { recursive: true }); } catch (_) {}
+    const tmp = dest + '.' + process.pid + '.tmp.jpg';
+    const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-y', '-ss', '0.35', '-i', full,
+      '-frames:v', '1', '-vf', 'scale=560:-2', '-q:v', '4', tmp], { windowsHide: true });
+    const timer = setTimeout(() => { try { p.kill(); } catch (_) {} }, 25000);
+    const settle = () => {
+      clearTimeout(timer);
+      let ok = false;
+      try {
+        if (fs.existsSync(tmp) && fs.statSync(tmp).size > 512) { fs.renameSync(tmp, dest); ok = true; }
+      } catch (_) {}
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) {}
+      resolve(ok ? dest : null);
+    };
+    p.on('error', settle);
+    p.on('close', settle);
+  });
+}
+
+function posterFor(full) {
+  const key = posterKey(full);
+  if (!key) return Promise.resolve(null);
+  const dest = path.join(POSTER_DIR, key);
+  if (fs.existsSync(dest)) return Promise.resolve(dest);
+  if (posterBusy.has(key)) return posterBusy.get(key);
+  // Serialise ffmpeg: 32 concurrent spawns starve the disk and some frames time out.
+  const job = posterChain.then(() => posterSpawn(full, dest), () => posterSpawn(full, dest))
+    .then((out) => { posterBusy.delete(key); return out; });
+  posterChain = job.then(() => undefined, () => undefined);
+  posterBusy.set(key, job);
+  return job;
+}
 function runFfmpeg(args) {
   return new Promise((resolve) => {
     const p = spawn('ffmpeg', args, { windowsHide: true });
@@ -1900,7 +1949,22 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { path: full, name, rel, size: data.length });
     }
 
-    if (p === '/api/file') {
+    if (p === '/api/poster') {
+      const rel = u.searchParams.get('p') || '';
+      const cands = [safeUnder(RUNTIME, rel), safeUnder(INPUTS, rel), safeUnder(OUTPUTS, rel)].filter(Boolean);
+      const full = cands.find((f) => fs.existsSync(f));
+      if (!full) return json(res, 404, { error: 'missing' });
+      if (!/\.(mp4|webm|mov|mkv|avi)$/i.test(full)) return serveFile(req, res, full);
+      posterFor(full).then((dest) => {
+        if (!dest) return json(res, 404, { error: 'no frame' });
+        let data;
+        try { data = fs.readFileSync(dest); } catch (_) { return json(res, 404, { error: 'missing' }); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': data.length,
+          'Cache-Control': 'public, max-age=604800' });
+        res.end(data);
+      }).catch(() => json(res, 500, { error: 'poster failed' }));
+      return;
+    }    if (p === '/api/file') {
       const rel = u.searchParams.get('p') || '';
       const cands = [safeUnder(RUNTIME, rel), safeUnder(INPUTS, rel), safeUnder(OUTPUTS, rel)].filter(Boolean);
       const full = cands.find((f) => fs.existsSync(f)) || cands[0];

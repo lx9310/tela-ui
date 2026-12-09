@@ -370,7 +370,8 @@ function setMode(mode) {
   const sec = $('seconds');
   sec.value = isImage ? '' : (mode === 'refv2v' ? 5 : 3);
   sec.disabled = isImage;
-  $('steps').value = isImage ? 6 : 8;
+  // stills have no step-distilling LoRA; the INT4 image base wants the full 20.
+  $('steps').value = isImage ? 20 : 8;
   // audio only for video
   $('audio').disabled = isImage;
   // refs kind visibility
@@ -1258,7 +1259,22 @@ function thumbNode(file, big) {
   } else if (file.kind === 'audio') {
     d.innerHTML = '<div style="height:96px;display:flex;align-items:center;justify-content:center;font-size:26px">♪</div>';
   } else {
-    d.innerHTML = '<video preload="metadata" muted src="' + url + '#t=0.1"></video>';
+    // Lazy: a cached JPEG frame, never the clip itself. The clip only loads when
+    // the tile is actually opened in the lightbox.
+    const poster = '/api/poster?p=' + encodeURIComponent('outputs/' + file.name);
+    const ph = document.createElement('img');
+    ph.loading = 'lazy';
+    ph.decoding = 'async';
+    ph.alt = '';
+    let tries = 0;
+    ph.onerror = () => {
+      if (tries++ < 2) { setTimeout(() => { ph.src = poster + '&r=' + tries; }, 600); return; }
+      d.classList.add('noposter');
+      if (ph.parentNode) ph.remove();
+    };
+    ph.src = poster;
+    d.appendChild(ph);
+    d.insertAdjacentHTML('beforeend', '<div class="playb" aria-hidden="true">▶</div>');
   }
   d.innerHTML += '<div class="tag">' + file.kind.toUpperCase() + '</div><div class="cap" title="' + esc(file.name) + '">' + esc(file.name) + '</div>';
   d.onclick = () => {
@@ -1483,6 +1499,8 @@ function wire() {
     renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
   };
   $('btn-lora-turbo').onclick = () => {
+    if (S.mode === 'still' || S.mode === 'r2i') { toast('静帧模式不用加速 LoRA，已经在 20 步'); return; }
+    S.loraTouched = true;
     const list = S.models ? S.models.loras : [];
     const want = /ref2va|refv2v|r2i/.test(S.mode) ? /ref2v_turbo_8step_v1\.1|ref2v_turbo_8step_v1\.0|ref2v_turbo_4step/i
       : /fl2v_turbo_8step_v1\.0_768p|fl2v_turbo_8step_v1\.0/i;
