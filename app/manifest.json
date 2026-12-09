@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.2",
+    "version":  "1.2.3",
     "released":  "2026-12-09",
     "notes":  [
-                  "用仓库提交的 atom 源解析 HEAD，不依赖 GitHub API 配额，检查更新立刻能看到刚发布的版本",
-                  "已是最新时展示本机版本的更新日志，不再出现「新版本号配旧版本说明」",
-                  "预览区大图直出、点击进灯箱、滚轮缩放三者配合，放大后的按钮不再误触"
+                  "更新说明并入升级页原有的日志区，不再弹出独立卡片",
+                  "生成面板整体收紧间距，首尾帧/参考素材无需滚动即可见",
+                  "下拉框高度与行高重新对齐，文字不再被裁切"
               ],
-    "generatedAt":  "2026-12-09 22:47:58",
+    "generatedAt":  "2026-12-09 22:55:00",
     "files":  {
-                  "app.js":  "08978592dc03fdad7426c3ab144985c6e5b3a484a481fbe3a53c4dcf2c25c396",
+                  "app.js":  "b5eec979c0b1f74358afdace12f422637e8f196e348eec669d97ffcd178bd9b4",
                   "server.js":  "c4ccd63b00200c180bec6eb461b7c3c6605e1a8f69abe0e14f1b2a5f60d5f5dd",
-                  "index.html":  "2a0309b0a861be779d42647b8a8504725dae420bf163f6d2ca981da6cbca9e51",
-                  "app.css":  "d7b48e15bb724cd13b44acf2e0de0d616defe08ed696ca35889b42ed466b044a"
+                  "index.html":  "4c08676c4f694aa39346e00d962d4c12c8d9480e32e45638fa0c970252ca799c",
+                  "app.css":  "b2406fe282f2c60e97b8defc3b764c60f7a56a0e8ed6bd64169a3dd2674651ed"
               }
 }

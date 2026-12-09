@@ -446,6 +446,7 @@ function syncSampler() {
     hint.textContent = S.samplerTouched
       ? '手动选择 · 推荐 ' + rec.v + '（' + rec.why + '）'
       : rec.v + '（' + rec.why + '）';
+    hint.title = hint.textContent;
   }
 }
 
@@ -468,6 +469,7 @@ function syncAudio() {
     hint.textContent = S.audioTouched
       ? '手动选择 · 推荐 ' + rec.v + '（' + rec.why + '）'
       : rec.v + '（' + rec.why + '）';
+    hint.title = hint.textContent;
   }
 }
 
@@ -1353,18 +1355,16 @@ async function startUpdate(action) {
   } catch (e) { toast(e.message, true); }
 }
 
-// Pull this UI's own source from the configured GitHub repo / folder.
+// 更新说明直接写进共用的日志区，不另开卡片。
 function renderChangelog(r) {
-  const card = $('self-card');
-  if (!card) return;
   const notes = Array.isArray(r.notes) ? r.notes : [];
-  if (!notes.length && !r.available) { card.classList.add('hidden'); card.innerHTML = ''; return; }
+  if (!notes.length && !r.available) return;
   const ver = r.available ? r.latest : r.current;
-  const tag = r.available ? '<span class="upd-new">NEW</span>' : '<span class="upd-same">已安装</span>';
-  const date = r.released ? '<span class="upd-date">' + esc(r.released) + '</span>' : '';
-  card.className = 'upd-card' + (r.available ? ' fresh' : '');
-  card.innerHTML = '<div class="upd-head"><div class="upd-v">v' + esc(ver) + ' ' + tag + '</div>' + date + '</div>'
-    + '<ul class="upd-list">' + notes.map((n, i) => '<li style="--d:' + i * 60 + 'ms"><span class="upd-tick">✓</span>' + esc(n) + '</li>').join('') + '</ul>';
+  const head = '── v' + ver + (r.released ? ' · ' + r.released : '') + (r.available ? ' · 新版本' : ' · 已安装') + ' ──';
+  appendLog('upd-log', '');
+  appendLog('upd-log', head);
+  notes.forEach((n) => appendLog('upd-log', '  · ' + n));
+  if (!r.available) appendLog('upd-log', '  （当前已是该版本）');
 }
 async function selfUpdate(action) {
   const note = $('self-note');

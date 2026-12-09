@@ -938,3 +938,25 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 @keyframes updIn { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
 @keyframes updItem { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes newPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 122, 182, .45); } 50% { box-shadow: 0 0 0 6px rgba(255, 122, 182, 0); } }
+
+/* ------------------------------------------------------------------ 紧凑排版 */
+/* 生成面板：减少留白，让参考素材在 1080p 屏幕上无需滚动即可见 */
+.form-panel { gap: 9px; padding: 13px 15px 11px; }
+.form-panel .field > label { letter-spacing: .6px; }
+.form-panel textarea, #prompt { min-height: 74px; }
+.form-panel .hint {
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.form-panel .chips { gap: 6px; }
+.form-panel .chips > .ratio { padding: 5px 10px; font-size: 12px; }
+.form-panel .grid4, .form-panel .row2 { gap: 9px; }
+.form-panel .slots { gap: 9px; margin-top: 2px; }
+.form-panel .slots .slot { min-height: 112px; padding: 8px; }
+.form-panel .slots .slot-label { font-size: 10.5px; }
+.form-panel input, .form-panel select { height: 34px; padding: 0 12px; line-height: 32px; }
+.form-panel .btn.primary { height: 40px; }
+.form-panel input[type=number] { padding: 0 10px; }
