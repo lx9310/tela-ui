@@ -308,6 +308,15 @@ function renderVersions(list) {
   }).join('');
 }
 
+function hasFiles(e) {
+  try { return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0); }
+  catch (_) { return false; }
+}
+function showDropOverlay(on) {
+  const dz = document.getElementById('dropzone');
+  if (dz) dz.classList.toggle('hidden', !on);
+  document.body.classList.toggle('dragging-file', on);
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -399,7 +408,8 @@ function syncModeFields() {
     if ($('refKind').value !== wantKind) $('refKind').value = wantKind;
   }
   // keep S.refs in sync with what the mode actually accepts
-  if (!wantsRefs && S.refs.length) { S.refs = []; renderRefChips(); }
+  if (!wantsRefs && S.refs.length) { S.refs = []; }
+  renderRefChips();
   const dz = $('dropzoneHint');
   if (dz) dz.textContent = wantsRefs ? '松开即作为「' + REF_LABEL[$('refKind').value] + '」加入' : '当前模式不需要参考素材';
   updateCmdPreview();
@@ -410,7 +420,10 @@ const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i;
 
 function refKindOfMedia(r) {
   if (r && r.media) return r.media;
-  return AUDIO_EXT.test((r && (r.path || r.name)) || '') ? 'audio' : 'video';
+  const p2 = (r && (r.path || r.name)) || '';
+  if (AUDIO_EXT.test(p2)) return 'audio';
+  if (/\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(p2)) return 'image';
+  return 'video';
 }
 
 function samplerChoice() {
@@ -567,22 +580,114 @@ function renderLoraChips() {
 }
 
 const REF_LABEL = { ref: '参考', first: '首帧', last: '尾帧', canvas: '画布', mask: '遮罩' };
+
+// 每个模式需要几个槽位：单槽的会替换，多槽的会追加
+const SLOT_DEFS = {
+  i2v: [{ kind: 'first', label: '首帧', note: '画面从这里开始', accept: 'image/*' }],
+  flf2v: [
+    { kind: 'first', label: '首帧', note: '画面从这里开始', accept: 'image/*' },
+    { kind: 'last', label: '尾帧', note: '画面结束在这里', accept: 'image/*' },
+  ],
+  ref2va: [{ kind: 'ref', label: '参考素材', note: '图 / 视频 / 音频', accept: 'image/*,video/*,audio/*', multi: true }],
+  refv2v: [{ kind: 'ref', label: '参考视频', note: '动作与镜头', accept: 'video/*' }],
+  r2i: [{ kind: 'ref', label: '参考图', note: '构图与主体', accept: 'image/*' }],
+};
+
+function slotDefs() { return SLOT_DEFS[S.mode] || []; }
+function refUrl(r) { return r.rel ? '/api/file?p=' + encodeURIComponent(r.rel) : ''; }
+function isVidName(n) { return /\.(mp4|webm|mov|mkv)$/i.test(n || ''); }
+function isAudName(n) { return /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(n || ''); }
+
+function makeSlot(def, ref) {
+  const el = document.createElement('div');
+  el.className = 'slot' + (ref ? ' filled' : '');
+  const url = ref ? refUrl(ref) : '';
+  const vid = ref && isVidName(ref.name);
+  const aud = ref && isAudName(ref.name);
+  let body;
+  if (!ref) {
+    body = '<div class="slot-icon">＋</div><div class="slot-note">' + esc(def.note || '点击选择或拖入') + '</div>';
+  } else if (url && !aud) {
+    body = vid
+      ? '<video class="slot-media" src="' + url + '" muted playsinline preload="metadata"></video>'
+      : '<img class="slot-media" src="' + url + '" alt="">';
+    body += '<div class="slot-file" title="' + esc(ref.path) + '">' + esc(ref.name) + '</div>';
+  } else {
+    body = '<div class="slot-icon">' + (aud ? '♪' : vid ? '▶' : '▣') + '</div>'
+      + '<div class="slot-file" title="' + esc(ref.path) + '">' + esc(ref.name) + '</div>';
+  }
+  el.innerHTML = '<div class="slot-head"><span class="slot-label">' + esc(def.label) + '</span>'
+    + (ref ? '<button class="slot-x" title="移除">×</button>' : '') + '</div>' + body;
+
+  el.onclick = (ev) => {
+    if (ev.target.classList.contains('slot-x')) {
+      ev.stopPropagation();
+      S.refs = ref ? S.refs.filter((r) => !(r.kind === ref.kind && r.path === ref.path && r.name === ref.name)) : S.refs;
+      renderRefChips(); syncAudio(); updateCmdPreview();
+      return;
+    }
+    pickFile(def);
+  };
+  el.addEventListener('dragover', (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault(); ev.stopPropagation();
+    ev.dataTransfer.dropEffect = 'copy';
+    el.classList.add('over');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', async (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault(); ev.stopPropagation();
+    el.classList.remove('over');
+    showDropOverlay(false);
+    await uploadFiles(ev.dataTransfer.files, def.kind);
+  });
+  return el;
+}
+
 function renderRefChips() {
-  const box = $('refChips');
-  box.innerHTML = S.refs.map((r, i) => '<span class="chip"><span class="t">' + REF_LABEL[r.kind] + '</span>'
-    + '<span class="n" title="' + esc(r.path) + '">' + esc(r.name) + '</span>'
-    + '<button data-i="' + i + '" title="移除">×</button></span>').join('');
-  for (const b of box.querySelectorAll('button')) {
-    b.onclick = () => { S.refs.splice(Number(b.dataset.i), 1); renderRefChips(); syncAudio(); updateCmdPreview(); };
+  const box = $('slots');
+  if (!box) return;
+  box.innerHTML = '';
+  const defs = slotDefs();
+  for (const def of defs) {
+    const mine = S.refs.filter((r) => r.kind === def.kind);
+    if (def.multi) {
+      for (const r of mine) box.appendChild(makeSlot(def, r));
+      if (!mine.length || true) box.appendChild(makeSlot(def, null));
+    } else {
+      box.appendChild(makeSlot(def, mine[0] || null));
+    }
   }
 }
 
-function addRef(kind, path) {
+let pickDef = null;
+function pickFile(def) {
+  const inp = $('fileInput');
+  inp.accept = def.accept || '';
+  inp.dataset.kind = def.kind;
+  inp.value = '';
+  pickDef = def;
+  inp.click();
+}
+
+async function uploadFiles(files, kind) {
+  for (const f of files) {
+    try {
+      const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      addRef(kind, j.path, j.rel);
+    } catch (e) { toast('上传失败：' + e.message, true); }
+  }
+}
+
+function addRef(kind, path, rel) {
   const name = path.split(/[\\/]/).pop();
   if (kind === 'first' || kind === 'last' || kind === 'canvas' || kind === 'mask') {
     S.refs = S.refs.filter((r) => r.kind !== kind);
   }
-  S.refs.push({ kind, path, name });
+  S.refs.push({ kind, path, name, rel: rel || '' });
   renderRefChips();
   syncAudio();
   updateCmdPreview();
@@ -1126,39 +1231,24 @@ function wire() {
     toast('已载入 ' + hit.name.replace(/\.safetensors$/i, ''));
   };
   // refs
-  $('btn-pick-file').onclick = () => $('fileInput').click();
   $('fileInput').onchange = async (ev) => {
-    const kind = $('refKind').value;
-    for (const f of ev.target.files) {
-      try {
-        const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
-        const j = await r.json();
-        if (j.error) throw new Error(j.error);
-        addRef(kind, j.path);
-      } catch (e) { toast('上传失败：' + e.message, true); }
-    }
+    const kind = (pickDef && pickDef.kind) || $('refKind').value;
+    await uploadFiles(ev.target.files, kind);
     ev.target.value = '';
   };
   $('pathInput').onkeydown = (ev) => {
     if (ev.key !== 'Enter') return;
     const p = $('pathInput').value.trim();
     if (!p) return;
-    addRef($('refKind').value, p);
+    const defs = slotDefs();
+    const empty = defs.find((d) => !S.refs.some((r) => r.kind === d.kind)) || defs[0];
+    addRef(empty ? empty.kind : 'ref', p, '');
     $('pathInput').value = '';
   };
 
   // ---------------------------------------------------- drag & drop anywhere
   const IMG_EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
-  const hasFiles = (e) => {
-    try { return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0); }
-    catch (_) { return false; }
-  };
   let dropDepth = 0;
-  const showDrop = (on) => {
-    const dz = $('dropzone');
-    if (dz) dz.classList.toggle('hidden', !on);
-    document.body.classList.toggle('dragging-file', on);
-  };
 
   async function uploadDropped(files) {
     if (!files || !files.length) return;
@@ -1172,7 +1262,9 @@ function wire() {
       setMode('r2i');
       toast('已切到「参考转图」，图片作为参考图');
     }
-    const kind = ($('refs-wrap') || {}).classList.contains('off') ? 'first' : $('refKind').value;
+    const defs0 = slotDefs();
+  const emptyDef = defs0.find((d) => !S.refs.some((r) => r.kind === d.kind)) || defs0[0];
+  const kind = emptyDef ? emptyDef.kind : 'ref';
     let added = 0;
     for (const f of files) {
       try {
@@ -1186,13 +1278,13 @@ function wire() {
     if (added) toast('已加入 ' + added + ' 个参考素材');
   }
 
-  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dropDepth++; showDrop(true); });
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dropDepth++; showDropOverlay(true); });
   window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-  window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dropDepth--; if (dropDepth <= 0) { dropDepth = 0; showDrop(false); } });
+  window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dropDepth--; if (dropDepth <= 0) { dropDepth = 0; showDropOverlay(false); } });
   window.addEventListener('drop', async (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    dropDepth = 0; showDrop(false);
+    dropDepth = 0; showDropOverlay(false);
     await uploadDropped(e.dataTransfer.files);
   });
   // A loaded picture should never start the browser's own "drag the file out" gesture.

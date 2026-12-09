@@ -1,9 +1,6 @@
 {
-    "version":  "1.1.7",
+    "version":  "1.1.8",
     "repo":  "lx9310/tela-ui",
     "branch":  "main",
-    "source":  "",
-    "latest":  "1.1.6",
-    "updateAvailable":  false,
-    "checkedAt":  "2026-12-09T14:19:50.024Z"
+    "source":  ""
 }

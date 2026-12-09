@@ -167,20 +167,19 @@
 
         <div class="field" id="refs-wrap">
           <label id="refsLabel">参考素材</label>
-          <div class="inline wrap">
-            <select id="refKind">
-              <option value="ref">参考图 / 视频 / 音频</option>
-              <option value="first">首帧</option>
-              <option value="last">尾帧</option>
-              <option value="canvas">画布 (局部重绘)</option>
-              <option value="mask">遮罩</option>
-            </select>
-            <button class="btn" id="btn-pick-file">选择文件…</button>
-            <input type="file" id="fileInput" class="hidden" multiple>
-            <input id="pathInput" type="text" placeholder="或粘贴本机绝对路径，回车添加" style="flex:1;min-width:220px">
-          </div>
-          <div class="hint">也可以把图片 / 视频 / 音频直接拖进这个窗口任意位置</div>
-          <div class="chips" id="refChips"></div>
+          <div class="slots" id="slots"></div>
+          <select id="refKind" class="hidden">
+            <option value="ref">参考</option>
+            <option value="first">首帧</option>
+            <option value="last">尾帧</option>
+            <option value="canvas">画布</option>
+            <option value="mask">遮罩</option>
+          </select>
+          <input type="file" id="fileInput" class="hidden" multiple>
+          <details class="pathrow">
+            <summary>用本机路径添加</summary>
+            <input id="pathInput" type="text" placeholder="粘贴绝对路径后回车" style="width:100%;margin-top:8px">
+          </details>
         </div>
 
         <details class="adv">

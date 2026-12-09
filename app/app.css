@@ -857,7 +857,7 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
 }
 @keyframes dzIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 .dz-icon { font-size: 40px; line-height: 1; color: var(--accent); }
-.dz-title { margin-top: 8px; font-weight: 700; font-size: 18px; color: var(--ink); }
+.dz-title { margin-top: 8px; font-weight: 700; font-size: 18px; color: var(--text); }
 .dz-sub { margin-top: 6px; font-size: 13px; color: var(--muted); }
 
 /* a dropped/loaded picture should never start a native "drag the file out" gesture */
@@ -867,3 +867,31 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
 body.dragging-file .panel { transition: box-shadow .2s ease; }
 
 .field.off { display: none; }
+
+/* ---- 参考素材槽位 ---- */
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 12px; margin-top: 4px; }
+.slot {
+  position: relative; border-radius: 14px; min-height: 148px; cursor: pointer;
+  border: 1.5px dashed var(--line-strong); background: rgba(255,255,255,.55);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 12px; transition: border-color .18s, background .18s, transform .18s, box-shadow .18s;
+  overflow: hidden;
+}
+.slot:hover { border-color: var(--accent); background: #fff; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(91,91,214,.12); }
+.slot.over { border-color: var(--accent); background: #eeeefb; box-shadow: 0 0 0 4px rgba(91,91,214,.12); }
+.slot-head { position: absolute; top: 8px; left: 10px; right: 8px; display: flex; align-items: center; justify-content: space-between; }
+.slot-label { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: var(--dim); }
+.slot.filled .slot-label { color: var(--accent); }
+.slot-x {
+  border: 0; background: rgba(0,0,0,.05); color: var(--dim); width: 20px; height: 20px; border-radius: 50%;
+  cursor: pointer; font-size: 13px; line-height: 1; opacity: 0; transition: opacity .15s, background .15s;
+}
+.slot:hover .slot-x { opacity: 1; }
+.slot-x:hover { background: #fdecec; color: var(--danger); }
+.slot-icon { font-size: 26px; color: var(--dim); margin-bottom: 6px; font-weight: 300; }
+.slot-note { font-size: 12px; color: var(--dim); text-align: center; }
+.slot-media { width: 100%; height: 96px; object-fit: cover; border-radius: 9px; margin-top: 16px; background: #0f1420; }
+.slot-file { font-size: 11.5px; color: var(--text); margin-top: 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathrow { margin-top: 10px; }
+.pathrow summary { font-size: 12px; color: var(--dim); cursor: pointer; }
+.pathrow summary:hover { color: var(--accent); }

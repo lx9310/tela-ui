@@ -1310,12 +1310,15 @@ const server = http.createServer(async (req, res) => {
       const name = path.basename(u.searchParams.get('name') || 'upload.bin');
       const data = await readBody(req);
       fs.writeFileSync(path.join(INPUTS, name), data);
-      return json(res, 200, { path: path.join(INPUTS, name), name, size: data.length });
+      const full = path.join(INPUTS, name);
+      const rel = path.basename(full);
+      return json(res, 200, { path: full, name, rel, size: data.length });
     }
 
     if (p === '/api/file') {
       const rel = u.searchParams.get('p') || '';
-      const full = safeUnder(RUNTIME, rel);
+      const cands = [safeUnder(RUNTIME, rel), safeUnder(INPUTS, rel), safeUnder(OUTPUTS, rel)].filter(Boolean);
+      const full = cands.find((f) => fs.existsSync(f)) || cands[0];
       if (!full) return json(res, 400, { error: 'bad path' });
       return serveFile(req, res, full);
     }
