@@ -332,6 +332,7 @@ let CURRENT = '';
 let VERSIONS = '';
 let TELA = '';
 let UPDATE_PS1 = '';
+let ENV_LAYOUT = 'none';
 let PROMPT_DIR = '';
 let ALIAS_DIR = '';
 
@@ -378,8 +379,22 @@ function resolveEnv() {
   CURRENT = path.join(RUNTIME, 'current');
   VERSIONS = path.join(RUNTIME, 'versions');
   TELA = exe || '';
-  UPDATE_PS1 = isFile(path.join(APP_DIR, 'update.ps1')) ? path.join(APP_DIR, 'update.ps1')
-    : path.join(root || '', 'deploy', 'update.ps1');
+  // The updater can live beside the app (portable bundle ships deploy\update.ps1),
+  // in the engine checkout, or in the data folder if someone put it there.
+  const updCand = [
+    path.join(APP_DIR, 'update.ps1'),
+    path.join(APP_DIR, '..', 'deploy', 'update.ps1'),
+    path.join(APP_DIR, '..', 'update.ps1'),
+    root ? path.join(root, 'deploy', 'update.ps1') : '',
+    root ? path.join(root, 'update.ps1') : '',
+    path.join(DATA_DIR, 'update.ps1'),
+  ].filter(Boolean);
+  UPDATE_PS1 = updCand.find((f) => isFile(f)) || '';
+  // managed = <root>\runtime\current layout (our installer), bare = unpacked
+  // release zip whose bin\tela.exe sits at the root, source = checkout.
+  ENV_LAYOUT = !exe ? 'none'
+    : (isFile(path.join(CURRENT, 'bin', 'tela.exe')) ? 'managed'
+      : (looksLikeSourceTree(root || '') ? 'source' : 'bare'));
 
   // models: explicit config wins, then a normal tela layout, then a binder
   // over a flat download folder, then ComfyUI's models directory.
@@ -1041,7 +1056,8 @@ function envSnapshot() {
     models: MODELS,
     outputs: OUTPUTS,
     configFile: CONFIG_FILE,
-    hasUpdateScript: isFile(UPDATE_PS1),
+    hasUpdateScript: !!UPDATE_PS1,
+    engineLayout: ENV_LAYOUT,
     candidates: (ENV.candidates || []),
     sourceTree: !!ENV.sourceTree,
     modelRoots: (ENV.modelRoots || []),

@@ -129,8 +129,25 @@ async function loadState() {
 
 // The UI is shipped on its own, so tell the user what it found (or what it is
 // missing) instead of failing at render time.
+// Engine updates only make sense for a runtime\current install: a bare release
+// folder or a source checkout has to be replaced/rebuilt by hand.
+function syncEngineUpdate(env) {
+  const btn = document.getElementById('btn-do-update');
+  const chk = document.getElementById('btn-check-update');
+  if (!btn) return;
+  const ok = env && env.engineLayout === 'managed' && env.hasUpdateScript;
+  btn.disabled = !ok;
+  btn.title = ok ? '' : (env && env.engineLayout === 'bare'
+    ? '解压版引擎：请下载新版 release 压缩包覆盖'
+    : env && env.engineLayout === 'source'
+      ? '源码目录：请自行编译更新'
+      : '缺少 deploy/update.ps1');
+  if (chk) chk.disabled = !ok;
+}
+
 function applyEnv(env) {
   S.env = env;
+  syncEngineUpdate(env);
   const bar = $('env-banner');
   if (!bar) return;
   if (!env.found) {
@@ -158,7 +175,13 @@ function applyEnv(env) {
   const parts = ['<span class="dot ok"></span>'];
   parts.push('tela <code>' + esc(env.exe.replace(/\\bin\\tela\.exe$/i, '')) + '</code>');
   parts.push('模型 <code>' + esc(env.models) + '</code>');
-  if (!env.hasUpdateScript) parts.push('<span class="warn">未找到 update.ps1（升级功能不可用）</span>');
+  if (env.engineLayout === 'bare') {
+    parts.push('<span class="warn">解压版引擎：引擎升级请下载新版压缩包，界面仍可自动更新</span>');
+  } else if (env.engineLayout === 'source') {
+    parts.push('<span class="warn">源码目录：引擎需自行编译更新，界面仍可自动更新</span>');
+  } else if (!env.hasUpdateScript) {
+    parts.push('<span class="warn">缺少 deploy/update.ps1（引擎升级不可用）</span>');
+  }
   parts.push('<button class="btn mini" id="btn-scan">自动扫描</button>');
   bar.className = 'banner ok';
   bar.innerHTML = parts.join(' <span class="sep">·</span> ');
