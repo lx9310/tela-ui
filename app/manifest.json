@@ -1,12 +1,12 @@
 {
-    "version":  "1.2.28",
+    "version":  "1.2.29",
     "released":  "2026-12-10",
     "notes":  [
-                  "手动挑过 LoRA 之后切换模式，加速 LoRA 也会自动换成新模式的（风格 LoRA 保留）",
-                  "加速 LoRA 是必选项：缺文件或没挂上都会红字提示，不再悄悄放行",
-                  "步数和加速 LoRA 对齐时不再显示任何提示；只有步数明显偏多才提醒"
+                  "8 步蒸馏 LoRA 现在自动带上官方 sigma 曲线（--knots），不再依赖引擎自动调度",
+                  "同时把 shift 纠正为上游示例的 6/3（原来固定 12/3）",
+                  "对齐 README「Official Turbo / Distiller Knots」表，画质折扣的一个真实原因被修掉"
               ],
-    "generatedAt":  "2026-12-10 01:06:53",
+    "generatedAt":  "2026-12-10 01:07:03",
     "files":  {
                   "app.js":  "9d0d8da50b23bd303d6f8b47072066427bddf1446cd987288bff56bbb25722e4",
                   "server.js":  "ba505f87c2f6866f3813dfe6a57be21a112a9736deda2b38cd2cfdbe667c227e",
