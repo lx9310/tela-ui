@@ -1,10 +1,10 @@
 {
-    "1.2.11":  {
-                   "released":  "2026-12-09",
-                   "notes":  [
-                                 "能识别直接解压出来的引擎目录（bin\\tela.exe 在根目录，不再要求 runtime\\current 结构）",
-                                 "指定的目录是 bin 文件夹或 tela.exe 也能用，会自动往上找",
-                                 "没有 runtime\\current 时用 tela.exe --version 读出引擎版本"
-                             ]
-               }
+  "1.2.11": {
+    "released": "2026-12-09",
+    "notes": [
+      "能识别直接解压出来的引擎目录（bin\\\\tela.exe 就在根目录，不再要求 runtime\\\\current 结构）",
+      "指定 bin 文件夹或 tela.exe 本身也能用，会自动往上找",
+      "没有 runtime\\\\current 时改由 tela.exe --version 读出引擎版本"
+    ]
+  }
 }
