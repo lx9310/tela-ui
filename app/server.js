@@ -924,7 +924,10 @@ async function selfUpdate(body) {
     me.checkedAt = new Date().toISOString();
     fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
     if (!available || action === 'check') {
-      return { ok: true, current, latest, available, files: manifest.files || {}, applied: [] };
+      return {
+        ok: true, current, latest, available, files: manifest.files || {}, applied: [],
+        notes: manifest.notes || [], released: manifest.released || '',
+      };
     }
     const applied = [];
     for (const [name, sha] of Object.entries(manifest.files || {})) {
@@ -942,7 +945,7 @@ async function selfUpdate(body) {
     me.updateAvailable = false;
     fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
     setTimeout(() => { try { process.exit(42); } catch (_) {} }, 400);
-    return { ok: true, current, latest, available: true, applied, restarting: true };
+    return { ok: true, current, latest, available: true, applied, restarting: true, notes: manifest.notes || [], released: manifest.released || '' };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }

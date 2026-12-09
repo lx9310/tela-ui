@@ -889,7 +889,7 @@ function attachZoom(stage, media, onPct) {
   stage.addEventListener('pointercancel', stop);
   stage.addEventListener('dblclick', reset);
   report();
-  return { reset };
+  return { reset, scale: () => scale };
 }
 
 function showResult(file) {
@@ -911,10 +911,14 @@ function showResult(file) {
   if (mediaEl) {
     mediaEl.draggable = false;
     mediaEl.addEventListener('dragstart', (e) => e.preventDefault());
-    attachZoom(box, mediaEl, (p) => {
+    const zoom = attachZoom(box, mediaEl, (p) => {
       const badge = $('zoombadge');
       badge.textContent = p + '%';
       badge.classList.toggle('hidden', p === 100);
+    });
+    mediaEl.title = '滚轮缩放 · 点击看大图';
+    mediaEl.addEventListener('click', () => {
+      if (zoom.scale() <= 1.001) openLightbox(file, S.outputs);
     });
   }
   $('btn-zoom-result').onclick = () => openLightbox(file, S.outputs);
@@ -1350,6 +1354,18 @@ async function startUpdate(action) {
 }
 
 // Pull this UI's own source from the configured GitHub repo / folder.
+function renderChangelog(r) {
+  const card = $('self-card');
+  if (!card) return;
+  const notes = Array.isArray(r.notes) ? r.notes : [];
+  if (!notes.length && !r.available) { card.classList.add('hidden'); card.innerHTML = ''; return; }
+  const ver = r.available ? r.latest : r.current;
+  const tag = r.available ? '<span class="upd-new">NEW</span>' : '<span class="upd-same">已安装</span>';
+  const date = r.released ? '<span class="upd-date">' + esc(r.released) + '</span>' : '';
+  card.className = 'upd-card' + (r.available ? ' fresh' : '');
+  card.innerHTML = '<div class="upd-head"><div class="upd-v">v' + esc(ver) + ' ' + tag + '</div>' + date + '</div>'
+    + '<ul class="upd-list">' + notes.map((n, i) => '<li style="--d:' + i * 60 + 'ms"><span class="upd-tick">✓</span>' + esc(n) + '</li>').join('') + '</ul>';
+}
 async function selfUpdate(action) {
   const note = $('self-note');
   try {
@@ -1367,6 +1383,7 @@ async function selfUpdate(action) {
         version: r.current, latest: r.latest, updateAvailable: r.available,
         repo: S.self && S.self.repo, branch: S.self && S.self.branch, configured: true,
       });
+      renderChangelog(r);
       toast(r.available ? '发现新版本 v' + r.latest : '已是最新');
     } else {
       toast('已更新到 v' + r.latest + '，界面正在重启…');

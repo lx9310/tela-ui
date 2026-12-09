@@ -363,7 +363,8 @@ input::placeholder, textarea::placeholder { color: #9aa4b2; }
 /* ------------------------------------------------------------- result */
 .stage-wrap { position: relative; }
 .result {
-  min-height: 260px;
+  min-height: clamp(300px, 50vh, 760px);
+  flex: 1 1 auto;
   border-radius: 14px;
   background:
     radial-gradient(120% 100% at 50% 0%, rgba(139, 92, 246, .06), transparent 60%),
@@ -375,7 +376,7 @@ input::placeholder, textarea::placeholder { color: #9aa4b2; }
   overflow: hidden;
   position: relative;
 }
-.result img, .result video { max-width: 100%; max-height: 46vh; display: block; border-radius: 10px; }
+.result img, .result video { max-width: 100%; max-height: min(56vh, 100%); display: block; border-radius: 10px; box-shadow: 0 18px 40px -22px rgba(15,23,42,.45); }
 .result audio { width: 92%; }
 .result .empty { color: #94a3b8; font-size: 13px; letter-spacing: .3px; }
 .result .actions {
@@ -711,7 +712,7 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
 
 /* ------------------------------------------------------- right column */
 .right-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; align-self: start; }
-.right-col .out-panel { min-height: 0; flex: 0 0 auto; }
+.right-col .out-panel { min-height: 0; flex: 1 1 auto; }
 .right-col > .recent { margin-top: 0; }
 
 /* ------------------------------------------------------------- 监控 */
@@ -895,3 +896,45 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .pathrow { margin-top: 10px; }
 .pathrow summary { font-size: 12px; color: var(--dim); cursor: pointer; }
 .pathrow summary:hover { color: var(--accent); }
+
+/* ---- 更新日志卡片 ---- */
+.upd-card {
+  margin: 12px 0 4px; padding: 16px 18px; border-radius: 14px;
+  background: linear-gradient(160deg, #ffffff, #f6f5ff 70%);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 34px -26px rgba(15, 23, 42, .42);
+  animation: updIn .34s cubic-bezier(.2,.9,.3,1.1) both;
+}
+.upd-card.hidden { display: none; }
+.upd-card.fresh {
+  border-color: transparent;
+  background:
+    linear-gradient(160deg, #ffffff, #f4f2ff 60%) padding-box,
+    linear-gradient(120deg, var(--accent), var(--accent-2) 55%, var(--pink)) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 20px 44px -28px rgba(91, 91, 214, .55);
+}
+.upd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.upd-v { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: .2px; }
+.upd-new {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .12em; color: #fff; padding: 3px 7px; border-radius: 999px;
+  background: linear-gradient(120deg, var(--accent), var(--pink));
+  animation: newPulse 1.8s ease-in-out infinite;
+}
+.upd-same { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: var(--ok); padding: 3px 7px; border-radius: 999px; background: #e8f7f1; }
+.upd-date { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.upd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.upd-list li {
+  display: flex; gap: 9px; align-items: flex-start; font-size: 13px; line-height: 1.55; color: var(--text);
+  animation: updItem .38s ease both; animation-delay: var(--d, 0ms);
+}
+.upd-tick {
+  flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%; margin-top: 1px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 800; color: #fff;
+  background: linear-gradient(140deg, var(--accent), var(--accent-2));
+  box-shadow: 0 4px 10px -4px rgba(91, 91, 214, .7);
+}
+@keyframes updIn { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
+@keyframes updItem { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@keyframes newPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 122, 182, .45); } 50% { box-shadow: 0 0 0 6px rgba(255, 122, 182, 0); } }

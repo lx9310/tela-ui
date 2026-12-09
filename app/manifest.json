@@ -1,10 +1,17 @@
 {
-    "version":  "1.1.8",
-    "generatedAt":  "2026-12-09 22:37:29",
+    "version":  "1.1.9",
+    "released":  "2026-12-09",
+    "notes":  [
+                  "预览区改成大图直出，最高占到 56vh，滚轮缩放才有意义",
+                  "点击预览图直接进大图灯箱，滚轮放大后点击不再误触",
+                  "检查更新时展示更新日志卡片：版本号、日期、逐条改动、NEW 呼吸徽章",
+                  "更新源支持 notes 字段，发布时从 changelog.json 自动取本版说明"
+              ],
+    "generatedAt":  "2026-12-09 22:41:32",
     "files":  {
-                  "app.js":  "a6b349b703a710691222e8b08b79fc8720a746d406e33ed59f9af49ea8033ec8",
-                  "server.js":  "19a32a907ea24fb26dded42edec9b9ccf893aecc0480058321d2fdaa8550aaf4",
-                  "index.html":  "4c08676c4f694aa39346e00d962d4c12c8d9480e32e45638fa0c970252ca799c",
-                  "app.css":  "24979b4dca4decb0af7898b05f04e88bbe31651249658679b805005ce13f6ac1"
+                  "app.js":  "08978592dc03fdad7426c3ab144985c6e5b3a484a481fbe3a53c4dcf2c25c396",
+                  "server.js":  "526fd45d65b99c0f889150dd10ce4bf94fabdf3c64254104b8e3ea8a6e595708",
+                  "index.html":  "2a0309b0a861be779d42647b8a8504725dae420bf163f6d2ca981da6cbca9e51",
+                  "app.css":  "d7b48e15bb724cd13b44acf2e0de0d616defe08ed696ca35889b42ed466b044a"
               }
 }
