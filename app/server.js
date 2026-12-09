@@ -80,7 +80,15 @@ async function postIssue(title, body) {
   const txt = await r.text();
   if (!r.ok) {
     let msg = '提交失败 (' + r.status + ')';
-    try { const j = JSON.parse(txt); if (j && j.message) msg = '提交失败：' + j.message; } catch (_) {}
+    try {
+      const j = JSON.parse(txt);
+      if (j && j.message) {
+        msg = '提交失败：' + j.message;
+        if (/not accessible|Bad credentials|requires authentication/i.test(j.message)) {
+          msg += '｜Token 权限不足：打开 https://github.com/settings/personal-access-tokens ，编辑该 token，把 Permissions → Issues 改成 Read and write 再试。';
+        }
+      }
+    } catch (_) {}
     const e = new Error(msg); e.status = 502; throw e;
   }
   const j = JSON.parse(txt);

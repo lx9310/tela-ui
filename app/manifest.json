@@ -6,10 +6,10 @@
                   "音轨几乎静音时不再强行放大，日志里会提示补声音描述",
                   "高级选项里可关闭「音频标准化」"
               ],
-    "generatedAt":  "2026-12-09 23:12:49",
+    "generatedAt":  "2026-12-09 23:17:35",
     "files":  {
                   "app.js":  "9c2aa579caeb888b94adb820413aae63a2161d19cf155973b20e992cfc785067",
-                  "server.js":  "adfa51ee9dacea4de47b70ec69b878d0d56703890d595063952411ab66b4a2f3",
+                  "server.js":  "ce6b5a3bdd578da2d0096ae4fb0f35d950dd4d7b0c9799be6e0e451b4f7d30fd",
                   "index.html":  "52764de6bfaa17b9909c99b0dbe946897a0b1dbdf4d32956bad8ff58d13bf4bd",
                   "app.css":  "10ca12e16df639277627120dcae1814b43c7bfa127728cc2f59da1da2c1656df"
               }
