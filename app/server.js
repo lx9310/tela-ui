@@ -108,6 +108,46 @@ function newer(a, b) {
   return false;
 }
 
+function looksLikeSourceTree(root) {
+  try {
+    const hasCMake = isFile(path.join(root, 'CMakeLists.txt'))
+      || isFile(path.join(root, 'native', 'CMakeLists.txt'));
+    const hasSources = isDir(path.join(root, 'native', 'src')) || isDir(path.join(root, 'src'));
+    const hasRepoBits = isFile(path.join(root, 'install.ps1')) || isDir(path.join(root, 'docs'));
+    return hasCMake && hasSources && hasRepoBits;
+  } catch (_) { return false; }
+}
+
+// A checkout usually has its binary under build/ rather than bin/.
+function findBuiltExe(root) {
+  const spots = [
+    ['build', 'bin'], ['build', 'Release'], ['build', 'RelWithDebInfo'],
+    ['build', 'Debug'], ['build', 'bin', 'Release'], ['out', 'bin'],
+  ];
+  for (const parts of spots) {
+    const p = path.join(root, ...parts, 'tela.exe');
+    if (isFile(p)) return p;
+  }
+  for (const dir of ['build', 'out']) {
+    const base = path.join(root, dir);
+    if (!isDir(base)) continue;
+    try {
+      const stack = [[base, 0]];
+      while (stack.length) {
+        const [d, depth] = stack.pop();
+        const exe = path.join(d, 'tela.exe');
+        if (isFile(exe)) return exe;
+        if (depth >= 3) continue;
+        for (const name of fs.readdirSync(d)) {
+          const sub = path.join(d, name);
+          try { if (isDir(sub) && name !== 'CMakeFiles' && name !== '_deps') stack.push([sub, depth + 1]); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function findTelaExe(root) {
   if (!root) return null;
   // People unpack the release zip anywhere: sometimes as runtime/current,
@@ -118,6 +158,9 @@ function findTelaExe(root) {
     path.join(root, 'runtime', 'current', 'bin', 'tela.exe'),
   ];
   for (const p of direct) if (isFile(p)) return p;
+  // A source checkout keeps its binary under build/ instead of bin/.
+  const built = findBuiltExe(root);
+  if (built) return built;
   // "…\bin\tela.exe" was itself picked: use the parent as the root.
   if (path.basename(root).toLowerCase() === 'bin' && isFile(path.join(root, 'tela.exe'))) {
     return path.join(root, 'tela.exe');
@@ -264,7 +307,8 @@ function probeModelDirs(root) {
     path.join(home, 'Documents', 'ComfyUI', 'models'),
     path.join(home, 'ComfyUI', 'models'),
     'D:\\Comfy-Desktop\\ComfyUI-Installs\\ComfyUI\\ComfyUI\\models',
-    'C:\\ComfyUI\\models', 'D:\\ComfyUI\\models',
+    'D:\\Comfy-Desktop\\ComfyUI-Shared\\models',
+    'C:\\ComfyUI\\models', 'D:\\ComfyUI\\models', 'E:\\ComfyUI\\models',
   ];
   const out = [];
   const seen = new Set();
@@ -291,6 +335,39 @@ let UPDATE_PS1 = '';
 let PROMPT_DIR = '';
 let ALIAS_DIR = '';
 
+// Several installs of ComfyUI (a Shared tree plus one under Installs) each hold
+// part of the weights. Build one folder whose slots link every source entry, so
+// the engine sees all of them at once without copying gigabytes around.
+function mergeModelRoots(roots) {
+  const target = path.join(DATA_DIR, 'modelroot');
+  const slots = ['diffusion_models', 'text_encoders', 'vae', 'loras', 'refmods'];
+  try { ensureDir(target); } catch (_) { return target; }
+  const link = (from, to) => {
+    if (fs.existsSync(to)) return;
+    try { fs.symlinkSync(from, to, 'junction'); } catch (_) {
+      try { fs.linkSync(from, to); } catch (_) {}
+      // directories cannot be hard-linked; fall back to nothing rather than copy
+    }
+  };
+  for (const slot of slots) {
+    const destDir = path.join(target, slot);
+    const srcs = [];
+    for (const r of roots) {
+      const direct = path.join(r, slot);
+      if (isDir(direct)) srcs.push(direct);
+      const nested = path.join(direct, 'tela');
+      if (slot === 'diffusion_models' && isDir(nested)) srcs.push(nested);
+    }
+    if (!srcs.length) continue;
+    try { ensureDir(destDir); } catch (_) { continue; }
+    for (const src of srcs) {
+      let names = [];
+      try { names = fs.readdirSync(src); } catch (_) { continue; }
+      for (const name of names) link(path.join(src, name), path.join(destDir, name));
+    }
+  }
+  return target;
+}
 function resolveEnv() {
   const roots = probeRoots();
   const root = CONFIG.telaRoot && isFile(findTelaExe(CONFIG.telaRoot)) ? CONFIG.telaRoot : (roots[0] && roots[0].root) || '';
@@ -315,8 +392,19 @@ function resolveEnv() {
     // instead of silently using a different directory.
     try { models = bindFlatModels(explicit, false).root; } catch (_) { models = explicit; }
   } else if (!models || !looksLikeModelRoot(models)) {
-    const normal = candidates.find((c) => looksLikeModelRoot(c));
-    if (normal) models = normal;
+    const rootsWithModels = candidates.filter((c) => looksLikeModelRoot(c));
+    if (rootsWithModels.length > 1) {
+      // Shared tree + Installs tree: link both into a single view.
+      try {
+        const merged = mergeModelRoots(rootsWithModels);
+        const ok = ['diffusion_models', 'text_encoders', 'vae'].some((slot) => {
+          try { return fs.readdirSync(path.join(merged, slot)).length > 0; } catch (_) { return false; }
+        });
+        models = ok ? merged : rootsWithModels[0];
+      } catch (_) { models = rootsWithModels[0]; }
+    } else if (rootsWithModels.length === 1) {
+      models = rootsWithModels[0];
+    }
     else if (candidates.length) {
       const flat = candidates.find((c) => !looksLikeModelRoot(c));
       if (flat) {
@@ -343,6 +431,8 @@ function resolveEnv() {
     models: MODELS, outputs: OUTPUTS, inputs: INPUTS, logs: LOGS, cache: CACHE,
     runtime: RUNTIME,
     candidates: roots.map((r) => r.root),
+    sourceTree: root ? looksLikeSourceTree(root) : false,
+    modelRoots: candidates.filter((c) => looksLikeModelRoot(c)),
   };
   return ENV;
 }
@@ -953,6 +1043,8 @@ function envSnapshot() {
     configFile: CONFIG_FILE,
     hasUpdateScript: isFile(UPDATE_PS1),
     candidates: (ENV.candidates || []),
+    sourceTree: !!ENV.sourceTree,
+    modelRoots: (ENV.modelRoots || []),
   };
 }
 

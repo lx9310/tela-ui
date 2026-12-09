@@ -137,6 +137,7 @@ function applyEnv(env) {
     bar.className = 'banner bad';
     bar.innerHTML = '<b>没有找到 tela 运行目录</b>'
       + '<span class="hint">把这个界面文件夹放进 tela 目录也能自动识别，或手动指定：</span>'
+      + (env.sourceTree ? '<span class="warn">识别到源码目录，但没有编译好的 tela.exe（先按 README 编译，或改用 release 包）</span>' : '')
       + '<input id="rootInput" placeholder="C:\\path\\to\\Tela" style="flex:1;min-width:260px">'
       + '<button class="btn" id="btn-root">指定目录</button>'
       + '<button class="btn" id="btn-scan">自动扫描</button>'
@@ -338,10 +339,12 @@ function setMode(mode) {
   for (const [v, label] of (isImage ? IMAGE_TIERS : VIDEO_TIERS)) {
     const o = document.createElement('option');
     o.value = v;
+    o.dataset.base = label;
     o.textContent = label;
     tier.appendChild(o);
   }
   tier.value = [...tier.options].some((o) => o.value === prev) ? prev : (isImage ? '2' : '0.92');
+  labelTiers();
   if (isImage && !S.ratio) S.ratio = '1:1';
   renderRatios();
   toggleCustomSize();
@@ -489,6 +492,7 @@ function renderRatios() {
     b.onclick = () => {
       S.ratio = b.dataset.ratio;
       renderRatios();
+      labelTiers();
       updateSizeHint();
       updateCmdPreview();
     };
@@ -542,9 +546,26 @@ function toggleCustomSize() {
   updateSizeHint();
 }
 
+// The step's real pixel size belongs inside the dropdown, not on a second line
+// under it: "标准 · 0.92 MP" becomes "标准 · 1280×736".
+function labelTiers() {
+  const tier = $('tier');
+  if (!tier) return;
+  const [rw, rh] = currentRatio();
+  for (const o of tier.options) {
+    const base = o.dataset.base || o.textContent;
+    if (o.value === 'custom') { o.textContent = base; continue; }
+    const mp = Number(o.value);
+    if (!mp) { o.textContent = base; continue; }
+    const sz = sizeFor(rw, rh, mp);
+    o.textContent = base.replace(/\s*·\s*[\d.]+\s*MP\s*$/i, '') + ' · ' + sz.w + '×' + sz.h;
+  }
+}
+
 function updateSizeHint() {
   const hint = $('sizeHint');
   if (!hint) return;
+  hint.classList.add('hidden');
   const s = currentSize();
   const [rw, rh] = currentRatio();
   const g = (a, b) => (a % b === 0 ? '' : '');

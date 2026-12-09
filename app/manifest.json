@@ -1,15 +1,15 @@
 {
-    "version":  "1.2.13",
+    "version":  "1.2.14",
     "released":  "2026-12-09",
     "notes":  [
-                  "新增「自动扫描」：一次扫描各盘，自动找到 tela 引擎目录与模型目录，勾选即用",
-                  "支持 release 直装的引擎目录（bin\\tela.exe 在根目录），不再要求 runtime\\current",
-                  "反馈面板隐藏作者专用设置，普通用户只看到「存成文件 / 复制全部 / 发送给作者」"
+                  "分辨率档位直接在下拉里显示像素尺寸（如「标准 · 1280×736」），去掉下方多余提示行",
+                  "同时扫描 ComfyUI-Installs 与 ComfyUI-Shared 两处模型目录，自动合并成一个视图",
+                  "能识别源码目录：自动在 build/ 下找编译好的 tela.exe，找不到会提示先编译"
               ],
-    "generatedAt":  "2026-12-09 23:34:02",
+    "generatedAt":  "2026-12-09 23:37:55",
     "files":  {
-                  "app.js":  "b812ba45db63235f972402aa07496c923fa384d8ca88cfa577a865785b81fcd7",
-                  "server.js":  "570de115a2f313467e3209f198be81f54814cbc0744707d9b2fb9b08e2be951b",
+                  "app.js":  "6f5116854eb3a5d023994eade21af8793f1d822573580d68284de2fd9f9aa001",
+                  "server.js":  "3387a3cfffad825bdaaa38b00d6f434240de9911c18ff23d11b2f74069f0556e",
                   "index.html":  "1e06123c9748dab3b7615a279314aac635e6efc4362fc68b16d90e6bd2a604fd",
                   "app.css":  "d717fe9c479b62d173c7a07b2888e5f8a49e15dbf542c6948afdfb55aadda892"
               }
