@@ -1119,6 +1119,19 @@ function readBody(req, limit) {
   });
 }
 
+// One place to decode a JSON body: a bad payload becomes a readable 400 instead of
+// an opaque "[object Object] is not valid JSON" stack trace.
+async function readJsonBody(req, limit) {
+  const text = (await readBody(req, limit)).toString('utf8').trim() || '{}';
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    const e = new Error('请求体不是合法 JSON（' + text.slice(0, 40) + '）');
+    e.status = 400;
+    throw e;
+  }
+}
+
 function serveFile(req, res, file) {
   let st;
   try { st = fs.statSync(file); } catch (_) { res.writeHead(404); res.end('not found'); return; }
@@ -1184,7 +1197,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/config' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       for (const k of ['telaRoot', 'models', 'outputs']) {
         if (typeof body[k] === 'string' && body[k].trim()) {
           const val = body[k].trim();
@@ -1208,7 +1221,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/self-update' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       return json(res, 200, await selfUpdate(body));
     }
 
@@ -1238,7 +1251,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/run' && req.method === 'POST') {
       if (job && job.status === 'running') return json(res, 409, { error: '已有任务在运行' });
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       let built;
       try { built = buildRenderArgs(body); }
       catch (e) { return json(res, 400, { error: String(e.message || e) }); }
@@ -1247,7 +1260,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/preview-args' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       try {
         const built = buildRenderArgs(body);
         return json(res, 200, {
@@ -1265,7 +1278,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/update' && req.method === 'POST') {
       if (job && job.status === 'running') return json(res, 409, { error: '已有任务在运行' });
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       const action = body.action === 'run' ? 'run' : 'check';
       const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', UPDATE_PS1];
       // Portable UI: the tela runtime may live outside this folder, so tell the
@@ -1279,14 +1292,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/select-dir' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       const target = body.file ? path.join(OUTPUTS, path.basename(body.file)) : OUTPUTS;
       execFile('explorer.exe', ['/select,', target], () => {});
       return json(res, 200, { ok: true });
     }
 
     if (p === '/api/reveal' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       const map = { outputs: OUTPUTS, models: MODELS, inputs: INPUTS, runtime: RUNTIME, logs: LOGS };
       const dir = map[body.which] || OUTPUTS;
       execFile('explorer.exe', [dir], () => {});
@@ -1308,7 +1321,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/delete' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      const body = await readJsonBody(req);
       const full = safeUnder(OUTPUTS, path.basename(body.file || ''));
       if (!full) return json(res, 400, { error: 'bad path' });
       try { fs.unlinkSync(full); return json(res, 200, { ok: true }); }
@@ -1318,7 +1331,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
   } catch (e) {
-    try { json(res, 500, { error: String(e && e.message || e) }); } catch (_) { /* headers sent */ }
+    try { json(res, e && e.status ? e.status : 500, { error: String(e && e.message || e) }); } catch (_) { /* headers sent */ }
   }
 });
 

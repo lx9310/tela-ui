@@ -86,7 +86,12 @@ function fmtDate(ms) {
 
 // ------------------------------------------------------------------ api
 async function api(path, opts) {
-  const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  const o = Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {});
+  // Accept plain objects: fetch would otherwise stringify them to "[object Object]".
+  if (o.body && typeof o.body !== 'string' && !(o.body instanceof FormData) && !(o.body instanceof Blob)) {
+    o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
   const txt = await r.text();
   let data = null;
   try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { error: txt }; }
