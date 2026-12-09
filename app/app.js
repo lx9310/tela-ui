@@ -1477,9 +1477,11 @@ function openFeedback() {
   const repo = (S.self && S.self.repo) || 'lx9310/tela-ui';
   $('fb-repo').href = 'https://github.com/' + repo + '/issues';
   const mail = feedbackContact();
-  $('fb-hint').textContent = mail
-    ? '不需要 GitHub 账号。点「发送给作者」会用你的邮箱客户端把内容发到 ' + mail + '；没装邮箱客户端也没关系，内容已经同时复制到剪贴板，直接粘贴到微信/QQ 发给作者即可。'
-    : '不需要 GitHub 账号：点「复制全部」后粘贴到微信/QQ 发给作者，或点「存成文件」把报告保存下来发给作者。';
+  $('fb-hint').textContent = RELAY.configured
+    ? '不需要任何账号：点「发送给作者」，反馈会直接变成作者仓库里的 Issue，你什么都不用注册。'
+    : (mail
+      ? '不需要 GitHub 账号。点「发送给作者」会用你的邮箱客户端把内容发到 ' + mail + '；没装邮箱客户端也没关系，内容已经同时复制到剪贴板，直接粘贴到微信/QQ 发给作者即可。'
+      : '不需要 GitHub 账号：点「复制全部」后粘贴到微信/QQ 发给作者，或点「存成文件」把报告保存下来发给作者。');
   modal.classList.remove('hidden');
 }
 

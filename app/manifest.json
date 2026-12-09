@@ -1,14 +1,12 @@
 {
-    "version":  "1.2.6",
+    "version":  "1.2.7",
     "released":  "2026-12-09",
     "notes":  [
-                  "反馈可直接进仓库 Issues：内置通道令牌，用户无需任何账号",
-                  "通道未配置时自动回退到邮箱/剪贴板/存文件三条路径",
-                  "通道令牌只放在本机 runtime 目录，发布时由打包脚本注入，不进公开仓库"
+                  "通道配置后，反馈弹窗的提示改为「直接变成 Issue」"
               ],
-    "generatedAt":  "2026-12-09 23:07:54",
+    "generatedAt":  "2026-12-09 23:08:34",
     "files":  {
-                  "app.js":  "1449b1289a52feb0c0bb5801d3c981785eaeefa0a6d4a2b40cd7eb99c4d3ca12",
+                  "app.js":  "5c7213fcc64d805af6072599024f8d558148306e8f53404bdaf239cd82e37fb6",
                   "server.js":  "bfe9a53a5c384a3c15d2c8182762da3f82ad1f338086b0e6c5b74a33f24bcb82",
                   "index.html":  "45809f3dc0354342848a652863f9496682a4e827dbf2230cdf00ab9473eec560",
                   "app.css":  "f5e12cdcad60ad022d92be71f404e18654ca142fa65ddb513e4687cecf1394e0"
