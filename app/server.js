@@ -702,6 +702,17 @@ function startJob(kind, label, exe, args, meta) {
         } catch (_) { /* keep the ascii name */ }
       }
       job.meta.output = findNewestOutput(job.startedAt);
+      const newest = job.meta.output;
+      const outPath = newest ? path.join(OUTPUTS, newest.name) : '';
+      if (outPath && fs.existsSync(outPath)) {
+        normalizeAudio(outPath, (line) => broadcast({ t: 'log', which: 'log', line }))
+          .catch(() => null)
+          .then(() => {
+            const after = findNewestOutput(job.startedAt);
+            if (after) job.meta.output = after;
+            broadcast({ t: 'state', job: snapJob() });
+          });
+      }
     } else {
       job.meta.stage = code === 0 ? '完成' : '失败';
     }
@@ -711,6 +722,51 @@ function startJob(kind, label, exe, args, meta) {
   return job;
 }
 
+// ---------------------------------------------------------- audio post-process
+// The engine hands back whatever the audio VAE decoded: one clip comes out at
+// -7 LUFS and clips, the next is near-silence at -40 LUFS. There is no audio
+// normalisation flag, so level-match here unless the user turned it off.
+function runFfmpeg(args) {
+  return new Promise((resolve) => {
+    const p = spawn('ffmpeg', args, { windowsHide: true });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d.toString(); });
+    p.stderr.on('data', (d) => { err += d.toString(); });
+    p.on('error', () => resolve({ code: -1, out, err }));
+    p.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+
+async function normalizeAudio(file, log) {
+  if (CONFIG.audioNorm === false) return null;
+  if (!/\.mp4$/i.test(file)) return null;
+  const probe = await runFfmpeg(['-hide_banner', '-nostats', '-i', file,
+    '-map', '0:a:0', '-c', 'copy', '-f', 'null', '-']);
+  if (probe.code !== 0) return null; // no audio stream
+  const meas = await runFfmpeg(['-hide_banner', '-nostats', '-i', file,
+    '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-']);
+  const m = /"input_i"\s*:\s*"?(-?\d+(?:\.\d+)?)"?/.exec(meas.err);
+  const tp = /"input_tp"\s*:\s*"?(-?\d+(?:\.\d+)?)"?/.exec(meas.err);
+  if (!m) return null;
+  const lufs = Number(m[1]);
+  if (log) log('[audio] 输入响度 ' + lufs.toFixed(1) + ' LUFS · 峰值 ' + (tp ? Number(tp[1]).toFixed(1) : '?') + ' dBTP');
+  if (lufs < -30) {
+    if (log) log('[audio] 音轨几乎是静音，跳过标准化（提示词里可以写上声音/对白描述）');
+    return { skipped: 'silent', lufs };
+  }
+  if (lufs > -17 && lufs < -15 && (!tp || Number(tp[1]) < -2)) return { skipped: 'ok', lufs };
+  const tmp = file.replace(/\.mp4$/i, '.norm.mp4');
+  const r = await runFfmpeg(['-hide_banner', '-nostats', '-y', '-i', file,
+    '-c:v', 'copy', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '32000', tmp]);
+  if (r.code !== 0 || !fs.existsSync(tmp)) { try { fs.unlinkSync(tmp); } catch (_) {} return { error: 'ffmpeg failed' }; }
+  try {
+    fs.unlinkSync(file);
+    fs.renameSync(tmp, file);
+  } catch (_) { return { error: 'replace failed' }; }
+  if (log) log('[audio] 已标准化到 -16 LUFS（峰值不超 -1.5 dBTP）');
+  return { normalized: true, from: lufs };
+}
 function stopJob() {
   if (!job || job.status !== 'running') return false;
   const child = job.child;
@@ -1297,6 +1353,7 @@ const server = http.createServer(async (req, res) => {
         selfUpdate: selfUpdateState(),
         outputs: outputsSnapshot().slice(0, 200),
         job: snapJob(),
+        audioNorm: CONFIG.audioNorm !== false,
         perf: perfSnapshot(),
         running: !!(job && job.status === 'running'),
       });
@@ -1311,6 +1368,7 @@ const server = http.createServer(async (req, res) => {
           CONFIG[k] = val;
         }
       }
+      if (typeof body.audioNorm === 'boolean') CONFIG.audioNorm = body.audioNorm;
       if (body.autodetect) { delete CONFIG.telaRoot; delete CONFIG.models; }
       saveConfig();
       resolveEnv();

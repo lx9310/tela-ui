@@ -123,6 +123,7 @@ async function loadState() {
   renderRecent();
   if (st.job) applyJob(st.job, true);
   if (st.perf) applyPerf(st.perf);
+  if ($('audioNorm')) $('audioNorm').checked = st.audioNorm !== false;
   updateCmdPreview();
 }
 
@@ -1336,6 +1337,11 @@ function wire() {
   $('fb-save').onclick = saveFeedback;
   $('fb-token-save').onclick = saveRelayToken;
   loadRelay();
+  $('audioNorm').onchange = async () => {
+    const on = $('audioNorm').checked;
+    try { await api('/api/config', { method: 'POST', body: { audioNorm: on } }); toast(on ? '已开启音频标准化' : '已关闭音频标准化'); }
+    catch (e) { toast(e.message, true); }
+  };
   $('fb-copy').onclick = async () => { const f = feedbackText(); const ok = await copyText('【' + (f.title || 'Tela 反馈') + '】\n\n' + f.text); toast(ok ? '已复制，可直接粘贴给作者' : '复制失败', !ok); };
   $('fb-modal').onclick = (ev) => { if (ev.target === $('fb-modal')) closeFeedback(); };
   if ($('btn-self-check')) $('btn-self-check').classList.toggle('hidden', false);
