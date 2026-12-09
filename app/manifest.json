@@ -1,13 +1,12 @@
 {
-    "version":  "1.2.9",
+    "version":  "1.2.10",
     "released":  "2026-12-09",
     "notes":  [
-                  "提交反馈失败时直接告诉你 Token 缺哪个权限（附直达链接）",
-                  "音频标准化目标对齐 ComfyUI 常见电平（-16 LUFS / -1.5 dBTP）"
+                  "提交反馈成功后自动关闭弹窗并提示 Issue 编号"
               ],
-    "generatedAt":  "2026-12-09 23:17:52",
+    "generatedAt":  "2026-12-09 23:25:09",
     "files":  {
-                  "app.js":  "9c2aa579caeb888b94adb820413aae63a2161d19cf155973b20e992cfc785067",
+                  "app.js":  "5920c306ed2332e9b7ea42de1447c01dca9f532be759b17c89d406ec03bf8937",
                   "server.js":  "ce6b5a3bdd578da2d0096ae4fb0f35d950dd4d7b0c9799be6e0e451b4f7d30fd",
                   "index.html":  "52764de6bfaa17b9909c99b0dbe946897a0b1dbdf4d32956bad8ff58d13bf4bd",
                   "app.css":  "10ca12e16df639277627120dcae1814b43c7bfa127728cc2f59da1da2c1656df"

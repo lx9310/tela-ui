@@ -1549,6 +1549,7 @@ async function sendFeedback() {
     const r = await api('/api/feedback', { method: 'POST', body: { title, text } });
     if (r && r.issue && r.issue.number) {
       toast('已提交给作者：#' + r.issue.number);
+      closeFeedback();
       $('fb-hint').textContent = '已提交到 ' + r.issue.repo + ' 的第 ' + r.issue.number + ' 号 issue，可以关掉这个窗口了。';
       return;
     }
