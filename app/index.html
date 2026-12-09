@@ -78,7 +78,7 @@
         </div>
 
         <div class="field">
-          <label>提示词 <span class="hint" id="prompt-hint">描述主体、动作、镜头、光线、风格</span></label>
+          <div class="lblrow"><label>提示词 <span class="hint" id="prompt-hint">描述主体、动作、镜头、光线、风格</span></label><button class="btn mini ghost" id="btn-polish" title="把一句话扩写成 MiniMax-H3 官方六段式">六段式</button></div>
           <textarea id="prompt" rows="4" placeholder="例如：一个女孩站在雨后的东京街头，霓虹灯反射在积水里，手持镜头缓慢推进，电影感"></textarea>
         </div>
 
@@ -447,6 +447,33 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<!-- 六段式提示词助手 -->
+<div class="modal hidden" id="pp-modal">
+  <div class="modal-box">
+    <div class="modal-head"><b>六段式提示词助手</b><button class="btn mini ghost" id="pp-close">关闭</button></div>
+    <div class="modal-body">
+      <label class="lbl">一句话描述你想拍的东西</label>
+      <textarea id="pp-brief" rows="3" placeholder="例：一个女孩在雨后的东京街头走着，霓虹倒映在积水里"></textarea>
+      <details id="pp-setup">
+        <summary>模型接口（可选，Ollama / OpenAI 兼容）</summary>
+        <div class="pp-grid">
+          <input id="pp-url" placeholder="http://127.0.0.1:11434/v1">
+          <input id="pp-model" placeholder="qwen2.5:7b">
+          <input id="pp-key" type="password" placeholder="API Key（可选）">
+          <button class="btn mini" id="pp-save">保存</button>
+        </div>
+        <div class="fb-hint">不填也能用：直接按官方六段结构铺好骨架，你再改。</div>
+      </details>
+      <div class="fb-hint" id="pp-note"></div>
+      <label class="lbl">生成结果（可编辑）</label>
+      <textarea id="pp-out" rows="12" spellcheck="false"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="pp-run">生成</button>
+      <button class="btn primary" id="pp-use">用这个</button>
+    </div>
+  </div>
+</div>
 <script src="/app.js"></script>
 </body>
 </html>

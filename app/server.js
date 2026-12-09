@@ -31,6 +31,82 @@ function saveConfig() {
   } catch (e) { console.error('[config] save failed: ' + e.message); }
 }
 
+// ---------------------------------------------------------------- prompt helper
+// MiniMax-H3 wants a six-section brief (subject_definitions / summary /
+// retention_analysis / detailed_description / overall_soundscape /
+// non_diegetic_music). A local OpenAI-compatible endpoint does the rewriting
+// when one is configured; otherwise we lay out the same skeleton so the user
+// still gets the structure without any model at all.
+const POLISH_SYSTEM = [
+  '你是 MiniMax-H3（海螺 H3）视频提示词编译器的前端。把用户的一句话需求改写成官方六段式提示词。',
+  '必须严格按顺序输出这六个段落标题（英文原样，带冒号，不带 markdown 井号）：',
+  'subject_definitions', 'summary', 'retention_analysis', 'detailed_description', 'overall_soundscape', 'non_diegetic_music',
+  '规则：',
+  '1. subject_definitions 每个可追踪对象一行，写成 <Picture 1> / <Video 1> / <Subject 1> 这样的标签并说明它指代什么；没有参考素材时只写 <Subject 1>。',
+  '2. summary 一句话概括整条片子。</p>',
+  '3. retention_analysis 每个参考标签一行，给出保留/可改/弱参考的判定和一句理由。',
+  '4. detailed_description 按时间轴写分镜，格式 [Shot 1] 0.0-2.0s: 描述，必须写清景别、动作、镜头运动。',
+  '5. overall_soundscape 写环境声与动作声，台词用 <d>[语言] 台词</d> 包裹。',
+  '6. non_diegetic_music 只写配乐；没有就写 None。',
+  '直接输出六段正文，不要解释。',
+].join('\n');
+
+function templatePrompt(brief, mode, refs) {
+  const picture = mode === 'i2v' ? '首帧' : mode === 'r2i' ? '参考图' : '画面参考';
+  const lines = [];
+  lines.push('subject_definitions:');
+  lines.push('<Subject 1>: ' + brief + ' —— 全片唯一的主角/主体。');
+  if (refs > 0) lines.push('<Picture 1>: 用户提供的' + picture + '，只负责外观与构图，不转移其中的人物身份。');
+  lines.push('');
+  lines.push('summary:');
+  lines.push(brief);
+  lines.push('');
+  lines.push('retention_analysis:');
+  lines.push('<Subject 1>: 保留 —— 主角的外形与气质要在每个镜头保持一致。');
+  if (refs > 0) lines.push('<Picture 1>: 弱参考 —— 只借它的光线与色调，不改变主体。');
+  lines.push('');
+  lines.push('detailed_description:');
+  lines.push('[Shot 1] 0.0-2.0s: 中景，交代环境与主体，镜头缓慢推进。');
+  lines.push('[Shot 2] 2.0-4.0s: 近景，主体的动作与表情细节，浅景深。');
+  lines.push('');
+  lines.push('overall_soundscape:');
+  lines.push('环境声：' + brief + '所处空间的自然环境音。');
+  lines.push('动作声：与主体动作同步的细微声响。');
+  lines.push('');
+  lines.push('non_diegetic_music:');
+  lines.push('None');
+  return lines.join('\n');
+}
+
+async function polishPrompt(brief, mode, refs) {
+  const llm = CONFIG.llm || {};
+  const baseUrl = (llm.baseUrl || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
+  const model = llm.model || 'qwen2.5:7b';
+  const body = {
+    model,
+    temperature: 0.7,
+    messages: [
+      { role: 'system', content: POLISH_SYSTEM },
+      { role: 'user', content: '模式：' + mode + '；参考素材数量：' + refs + '。需求：' + brief },
+    ],
+  };
+  const headers = { 'Content-Type': 'application/json' };
+  if (llm.apiKey) headers.Authorization = 'Bearer ' + llm.apiKey;
+  let r;
+  try {
+    r = await fetch(baseUrl + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  } catch (e) {
+    throw new Error('连不上提示词模型（' + baseUrl + '）：' + (e.name === 'TimeoutError' ? '超时' : e.message));
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error('提示词模型返回 ' + r.status + '：' + t.slice(0, 160));
+  }
+  const j = await r.json();
+  const text = (((j.choices || [])[0] || {}).message || {}).content || '';
+  if (!text.trim()) throw new Error('提示词模型返回了空内容');
+  return { ok: true, text: text.trim(), via: 'llm', model };
+}
 // ---------------------------------------------------------------- feedback relay
 // Friends without a GitHub account still land in the repo's Issues: this machine
 // holds a fine-grained token (Issues: write, that repo only) and posts for them.
@@ -66,7 +142,7 @@ async function postIssue(title, body) {
   if (!relay) { const e = new Error('反馈通道还没配置（缺 token）'); e.status = 409; throw e; }
   const now = Date.now();
   while (RELAY_SENT.length && now - RELAY_SENT[0] > 3600 * 1000) RELAY_SENT.shift();
-  if (RELAY_SENT.length >= 8) { const e = new Error('这台机器一小时内提交太多，稍后再试'); e.status = 429; throw e; }
+  if (RELAY_SENT.length >= 20) { const e = new Error('这台机器一小时内提交太多（上限 20 条），稍后再试'); e.status = 429; throw e; }
   const r = await fetch('https://api.github.com/repos/' + relay.repo + '/issues', {
     method: 'POST',
     headers: {
@@ -1609,6 +1685,7 @@ const server = http.createServer(async (req, res) => {
         modes: modesSnapshot(),
         env: envSnapshot(),
         selfUpdate: selfUpdateState(),
+      llm: CONFIG.llm ? { baseUrl: CONFIG.llm.baseUrl || '', model: CONFIG.llm.model || '' } : null,
         outputs: outputsSnapshot().slice(0, 200),
         job: snapJob(),
         audioNorm: CONFIG.audioNorm !== false,
@@ -1647,6 +1724,13 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (typeof body.audioNorm === 'boolean') CONFIG.audioNorm = body.audioNorm;
+      if (body.llm && typeof body.llm === 'object') {
+        const llm = {};
+        for (const k of ['baseUrl', 'model', 'apiKey']) {
+          if (typeof body.llm[k] === 'string' && body.llm[k].trim()) llm[k] = body.llm[k].trim();
+        }
+        if (Object.keys(llm).length) CONFIG.llm = llm; else delete CONFIG.llm;
+      }
       if (body.autodetect) { delete CONFIG.telaRoot; delete CONFIG.models; }
       saveConfig();
       resolveEnv();
@@ -1763,6 +1847,17 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
+    if (p === '/api/polish' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const brief = (body.brief || '').trim();
+      if (!brief) return json(res, 400, { error: '先写一句你想拍的东西' });
+      try {
+        const r = await polishPrompt(brief, body.mode || 't2v', body.refs || 0);
+        return json(res, 200, r);
+      } catch (e) {
+        return json(res, 200, { ok: true, via: 'template', warning: e.message, text: templatePrompt(brief, body.mode || 't2v', body.refs || 0) });
+      }
+    }
     if (p === '/api/feedback' && req.method === 'POST') {
       // Preferred: post straight into the repo's Issues with the relay token, so
       // the reporter needs no account at all. Always keep a local Markdown copy,

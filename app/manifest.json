@@ -1,17 +1,17 @@
 {
-    "version":  "1.2.22",
+    "version":  "1.2.23",
     "released":  "2026-12-10",
     "notes":  [
-                  "「图生视频」合并「首尾帧」：首帧必填、尾帧可选，少一个模式",
-                  "环境信息收成标签栏右侧的状态胶囊（OK / 有限制 / 未找到），详情移到悬停提示",
-                  "没有对应权重时自动落到可用的模式，不再停在灰色的选项上",
-                  "反馈提示改为「内容已复制，邮箱没弹出来就粘贴到微信发给作者」"
+                  "反馈默认直达 Issues：通道可用时按钮就是「直接提交」，不再退回邮箱",
+                  "新增六段式提示词助手：一句话 → 官方结构（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music）",
+                  "可接本地 Ollama 或任意 OpenAI 兼容接口来真正改写，没配模型时按骨架铺好再手改",
+                  "提交额度从每小时 8 条放宽到 20 条"
               ],
-    "generatedAt":  "2026-12-10 00:27:31",
+    "generatedAt":  "2026-12-10 00:37:16",
     "files":  {
-                  "app.js":  "4131c92bef27a3a2d246d5c8f88deb13cc49a21cf31ef6f2c987fc5746048e8b",
-                  "server.js":  "e3fcdb23c6b6851e2ea7733a1e6370beaa37c41e01e6802fe7c040efdb9d5803",
-                  "index.html":  "8780e6fa7c4a55663523d24dc794c8e8c8d88a0255196b6b76e99d20db6ab0b1",
-                  "app.css":  "b85543f11b7887f032221fb063485a46d8c6e61b3ed86597e6f86943408b1dc9"
+                  "app.js":  "ca58e8e797eec05565005fff3ac13b137a5d5c02cba8e5f1cc74ac538719c127",
+                  "server.js":  "0000dd89cc4cada1e89cc124098309b4520efe930b2f29cb38d552bec2dedc33",
+                  "index.html":  "8222b5fb96d459b86f77e3f9458cd28749b6374db1f4c5384694a699b2caca01",
+                  "app.css":  "743de237510a77f8630ec859e66f94b63fed23f40282dcba948c783a84a96348"
               }
 }

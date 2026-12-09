@@ -1,4 +1,13 @@
 {
+    "1.2.23":  {
+                   "released":  "2026-12-10",
+                   "notes":  [
+                                 "反馈默认直达 Issues：通道可用时按钮就是「直接提交」，不再退回邮箱",
+                                 "新增六段式提示词助手：一句话 → 官方结构（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music）",
+                                 "可接本地 Ollama 或任意 OpenAI 兼容接口来真正改写，没配模型时按骨架铺好再手改",
+                                 "提交额度从每小时 8 条放宽到 20 条"
+                             ]
+               },
     "1.2.22":  {
                    "released":  "2026-12-10",
                    "notes":  [

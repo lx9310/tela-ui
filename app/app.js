@@ -1042,6 +1042,71 @@ function showResult(file) {
   };
 }
 
+// ------------------------------------------------------- six-section helper
+// MiniMax-H3 is far more obedient when the brief carries its six official
+// sections. This opens a small editor: one sentence in, structured prompt out.
+// A local OpenAI-compatible model does the writing when the user configured one;
+// otherwise the server lays out the same skeleton for the user to edit.
+function openPolish() {
+  const m = $('pp-modal');
+  if (!m) return;
+  const llm = (S.llm || {});
+  $('pp-url').value = llm.baseUrl || '';
+  $('pp-model').value = llm.model || '';
+  $('pp-key').value = '';
+  $('pp-note').textContent = '';
+  if (!$('pp-brief').value.trim()) $('pp-brief').value = $('prompt').value.trim();
+  m.classList.remove('hidden');
+  $('pp-brief').focus();
+}
+
+function closePolish() { const m = $('pp-modal'); if (m) m.classList.add('hidden'); }
+
+async function runPolish() {
+  const brief = $('pp-brief').value.trim();
+  if (!brief) { toast('先写一句你想拍的东西', true); return; }
+  const btn = $('pp-run');
+  btn.disabled = true;
+  $('pp-note').textContent = '正在编译…';
+  try {
+    const payload = { brief, mode: S.mode, refs: (S.refs || []).length };
+    const r = await api('/api/polish', { method: 'POST', body: payload });
+    $('pp-out').value = r.text || '';
+    $('pp-note').textContent = r.via === 'llm'
+      ? '已用 ' + (r.model || '本地模型') + ' 改写，可以继续手改。'
+      : '当前没有可用的提示词模型，已按官方六段结构铺好骨架：' + (r.warning || '');
+  } catch (e) { $('pp-note').textContent = '失败：' + e.message; }
+  btn.disabled = false;
+}
+
+async function saveLlm() {
+  const llm = { baseUrl: $('pp-url').value.trim(), model: $('pp-model').value.trim(), apiKey: $('pp-key').value.trim() };
+  try {
+    const st = await api('/api/config', { method: 'POST', body: { llm } });
+    S.llm = llm;
+    $('pp-note').textContent = (st && st.env && st.env.found) ? '接口已保存。' : '接口已保存。';
+    toast('接口已保存');
+  } catch (e) { toast(e.message, true); }
+}
+
+function usePolish() {
+  const text = $('pp-out').value.trim();
+  if (!text) { toast('先生成一段', true); return; }
+  $('prompt').value = text;
+  $('prompt').dispatchEvent(new Event('input'));
+  closePolish();
+  toast('已写入提示词');
+}
+
+function bindPolish() {
+  if (!$('btn-polish')) return;
+  $('btn-polish').onclick = openPolish;
+  $('pp-close').onclick = closePolish;
+  $('pp-run').onclick = runPolish;
+  $('pp-use').onclick = usePolish;
+  $('pp-save').onclick = saveLlm;
+  $('pp-modal').addEventListener('click', (e) => { if (e.target === $('pp-modal')) closePolish(); });
+}
 // ------------------------------------------------------------------ lightbox
 let LB = { list: [], index: -1, zoom: null, file: null };
 
@@ -1710,6 +1775,8 @@ async function loadRelay() {
   if (st) st.textContent = RELAY.configured
     ? '通道已配置（' + RELAY.repo + '），用户的反馈会直接变成该仓库的 Issue。'
     : '通道未配置：用户点「发送给作者」只会打开邮箱。填一个 fine-grained token（Issues 读写）并保存即可。';
+  const main = $('fb-mail');
+  if (main) main.textContent = RELAY.configured ? '直接提交' : '发送给作者';
   return RELAY;
 }
 
@@ -1730,17 +1797,27 @@ async function sendFeedback() {
   const { title, body, diag } = feedbackBody();
   if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
   const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
+  let r = null;
   try {
-    const r = await api('/api/feedback', { method: 'POST', body: { title, text } });
-    if (r && r.issue && r.issue.number) {
-      toast('已提交给作者：#' + r.issue.number);
-      closeFeedback();
-      $('fb-hint').textContent = '已提交到 ' + r.issue.repo + ' 的第 ' + r.issue.number + ' 号 issue，可以关掉这个窗口了。';
-      return;
-    }
-    if (r && r.relayError) toast(r.relayMissing ? '通道未配置，改用邮箱' : r.relayError, true);
-  } catch (e) { toast(e.message, true); }
+    r = await api('/api/feedback', { method: 'POST', body: { title, text } });
+  } catch (e) {
+    const copied = await copyText('【' + title + '】\n\n' + text);
+    toast('提交失败：' + e.message + (copied ? '（内容已复制）' : ''), true);
+    return;
+  }
+  if (r && r.issue && r.issue.number) {
+    $('fb-hint').textContent = '已提交到 ' + r.issue.repo + ' 的第 ' + r.issue.number + ' 号 issue，可以关掉这个窗口了。';
+    toast('已提交给作者：#' + r.issue.number);
+    closeFeedback();
+    return;
+  }
+  // No relay on this machine at all: the mail/clipboard path is the only way out.
+  if (r && r.relayMissing) { await mailFeedback(title, text); return; }
+  const copied = await copyText('【' + title + '】\n\n' + text);
+  toast('提交失败：' + ((r && (r.relayError || r.error)) || '未知原因') + (copied ? '（内容已复制，可直接发给作者）' : ''), true);
+}
 
+async function mailFeedback(title, text) {
   const mail = feedbackContact();
   const copied = await copyText('【' + title + '】\n\n' + text);
   if (!mail) {
@@ -1752,9 +1829,8 @@ async function sendFeedback() {
   const bodyTrim = text.length > max ? text.slice(0, max) + '\n…（完整内容已复制到剪贴板）' : text;
   window.location.href = 'mailto:' + encodeURIComponent(mail) + '?subject=' + encodeURIComponent(subject) +
     '&body=' + encodeURIComponent(bodyTrim);
-  toast(copied ? '内容已复制，并尝试打开邮箱；没弹出就把内容粘贴到微信或 QQ 发给作者' : '已尝试打开邮箱客户端，但没能写入剪贴板，请在弹窗里 Ctrl+A 复制');
+  toast(copied ? '内容已复制，并尝试打开邮箱；没弹出就粘贴到微信或 QQ 发给作者' : '已尝试打开邮箱客户端', !copied);
 }
-
 async function saveFeedback() {
   const { title, body, diag } = feedbackBody();
   if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
@@ -1845,6 +1921,7 @@ function bindRecentPanel() {
   wire();
   startUpdateWatch();
   bindLightbox();
+  bindPolish();
   bindRecentPanel();
   setMode('t2v');
   try { await loadState(); }
