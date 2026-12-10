@@ -1,16 +1,17 @@
 {
-    "version":  "1.2.29",
+    "version":  "1.2.30",
     "released":  "2026-12-10",
     "notes":  [
-                  "8 步蒸馏 LoRA 现在自动带上官方 sigma 曲线（--knots），不再依赖引擎自动调度",
-                  "同时把 shift 纠正为上游示例的 6/3（原来固定 12/3）",
-                  "对齐 README「Official Turbo / Distiller Knots」表，画质折扣的一个真实原因被修掉"
+                  "加速方案改成按钮：pi-H3 4 步 / Pika 6 步 / LightX2V 8 步 / 静帧 20 步，权重、采样器、步数、日程一次锁好",
+                  "用户不再能自己乱配组合，只能在上层叠加风格 LoRA",
+                  "Pika 6 步比原 8 步快约 20%（同参考图 24.6s vs 30.3s），画质相当",
+                  "pi-H3 4 步走 DWD 无解码器路线，需要 19.5 GB 的 INT8 底座，参考图模式不支持"
               ],
-    "generatedAt":  "2026-12-10 01:07:03",
+    "generatedAt":  "2026-12-10 11:31:30",
     "files":  {
-                  "app.js":  "9d0d8da50b23bd303d6f8b47072066427bddf1446cd987288bff56bbb25722e4",
-                  "server.js":  "ba505f87c2f6866f3813dfe6a57be21a112a9736deda2b38cd2cfdbe667c227e",
-                  "index.html":  "d93c31dd25421dd1f216a07ce6b959ca0896aae456c22026b56f44551e94a41c",
-                  "app.css":  "41efc0973801b4a455dc0a10cb7d29bac1b589e2bd012eb5dd70156fd1d61f29"
+                  "app.js":  "0a4a1daa64f4c66d6dde24896ef95af1b10a94fd127e2a1993ffa571a68f407c",
+                  "server.js":  "19fb35d5111ae1a4551487df6a9147360cbb2fec0ac95a1b2a6ff1bc73118ce8",
+                  "index.html":  "e41cf7aecac80c53cf672de5b9350868a4f4f234a05bcd80927e3f2fb90d90c2",
+                  "app.css":  "70eaf60bfd3a1bec9799409d5157f2b72e985d261e3180f31ada5c644c8d76bc"
               }
 }

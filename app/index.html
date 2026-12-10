@@ -60,21 +60,21 @@
           <div class="hint hidden" id="mode-note"></div>
         </div>
 
-        <div class="row2">
-          <div class="field">
-            <label>DiT 权重</label>
-            <select id="checkpoint"></select>
-          </div>
-          <div class="field">
-            <label>DiT 量化</label>
-            <select id="quantDit">
-              <option value="">自动</option>
-              <option value="w4a8">w4a8 (INT4 推荐)</option>
-              <option value="int8">int8</option>
-              <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
-              <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
-            </select>
-          </div>
+        <div class="field">
+          <div class="lblrow"><label>加速方案 <span class="hint" id="engHint">权重、采样器、步数、日程都配好了，只加你要的风格 LoRA 就行</span></label></div>
+          <div class="chips engines" id="engines"></div>
+          <div class="hint hidden" id="engNote"></div>
+        </div>
+
+        <div class="hidden">
+          <select id="checkpoint"></select>
+          <select id="quantDit">
+            <option value="">自动</option>
+            <option value="w4a8">w4a8 (INT4 推荐)</option>
+            <option value="int8">int8</option>
+            <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
+            <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
+          </select>
         </div>
 
         <div class="field">
@@ -155,7 +155,7 @@
         <div class="field">
           <label>LoRA
             <span class="hint">INT4 权重自动使用 :branch</span>
-            <button class="btn mini" id="btn-lora-turbo" title="载入 8 步加速 LoRA">一键 8 步</button>
+            <button class="btn mini hidden" id="btn-lora-turbo">一键 8 步</button>
           </label>
           <div class="inline">
             <select id="loraPick"></select>

@@ -1588,6 +1588,10 @@ function buildRenderArgs(f) {
   if (f.sampler && f.sampler !== 'auto') args.push('--sampler', f.sampler);
   if (f.cfg) args.push('--cfg', String(f.cfg));
   if (f.shift) args.push('--shift', String(f.shift));
+  // An engine preset pins the sigma schedule and, for pi-H3, the DWD adapter
+  // (decoder-free head trained on top of the INT8 convrot base).
+  if (f.knots) args.push('--knots', String(f.knots));
+  if (f.dwd) args.push('--dwd-adapter', String(f.dwd));
 
   // Distilled LoRAs ship a tuned sigma schedule; the engine's auto schedule is
   // close but not identical, and upstream examples always pass it explicitly.

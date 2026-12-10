@@ -10,6 +10,9 @@ const S = {
   outputs: [],
   job: null,
   mode: 't2v',
+  engine: '',
+  knots: '',
+  dwd: '',
   loras: [],   // {name, strength, how}
   refs: [],    // {kind, path, name}
   startedAt: 0,
@@ -382,6 +385,7 @@ function setMode(mode) {
   updateSecondsHint();
   updateSizeHint();
   ensureTurboLora();
+  renderEngines();
   updateCmdPreview();
 }
 
@@ -420,49 +424,174 @@ function findTurboLora(mode) {
 
 // Called after the catalogue arrives and whenever the mode changes.
 function isTurboName(n) {
-  return /(ref2v|fl2v|h3).*turbo|turbo.*(ref2v|fl2v)/i.test(String(n || ''));
+  return /(ref2v|fl2v|h3).*turbo|turbo.*(ref2v|fl2v)|pika_h3_flex|pi_h3_1_5/i.test(String(n || ''));
 }
+
+// ------------------------------------------------------------- engine presets
+// Every accelerator needs its own base + sampler + step count + sigma schedule;
+// pairing them by hand is exactly where quality silently collapses. These
+// buttons pin the full combination and leave only style LoRAs to the user.
+const KNOTS_8 = '1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0';
+const KNOTS_PIKA = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0';
+
+const ENGINES = [
+  {
+    id: 'pih3-4', label: '极速 4 步', tag: 'pi-H3',
+    note: 'pi-H3 DWD 无解码器路线，需要 19.5 GB 的 INT8 底座；只支持文生视频/图生视频，参考图模式用别的方案',
+    modes: ['t2v', 'i2v'],
+    ckpt: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+    quant: 'int8', sampler: 'piflow', steps: 4, shift: '12/3', knots: '',
+    dwd: 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors', lora: null,
+  },
+  {
+    id: 'pika-6', label: '快速 6 步', tag: 'Pika',
+    note: 'Pika H3 Flex + lcm，官方参考模式配方，比 8 步快约 20%',
+    modes: ['ref2va'],
+    ckpt: 'minimax-h3-ref2va-int4.safetensors',
+    quant: 'w4a8', sampler: 'lcm', steps: 6, shift: '12/3', knots: KNOTS_PIKA,
+    dwd: '', lora: 'pika_h3_flex_ref2va_comfy_bf16.safetensors',
+  },
+  {
+    id: 'lx2v-8', label: '标准 8 步', tag: 'LightX2V',
+    note: 'LightX2V 蒸馏 LoRA + euler + 官方 8 步日程，最通用的组合',
+    modes: ['t2v', 'i2v', 'ref2va', 'refv2v'],
+    ckptBy: (m) => (/ref2v|ref2va|refv2v/i.test(m) ? 'minimax-h3-ref2va-int4.safetensors' : 'minimax-h3-fl2va-int4.safetensors'),
+    quant: 'w4a8', sampler: 'euler', steps: 8, shift: '6/3', knots: KNOTS_8, dwd: '',
+    loraBy: (m) => (/ref2v|ref2va|refv2v/i.test(m)
+      ? 'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors'
+      : 'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'),
+  },
+  {
+    id: 'still-20', label: '静帧 20 步', tag: 'Image',
+    note: '图像底座没有蒸馏 LoRA，跑满 20 步细节才立得住',
+    modes: ['still', 'r2i'],
+    ckpt: 'minimax-h3-image-int4.safetensors',
+    quant: 'w4a8', sampler: 'euler', steps: 20, shift: '12/3', knots: '',
+    dwd: '', lora: null,
+  },
+];
+
+function engineCkpt(e) { return e.ckptBy ? e.ckptBy(S.mode) : e.ckpt; }
+function engineLora(e) { return e.loraBy ? e.loraBy(S.mode) : e.lora; }
+function modelsHas(slot, name) {
+  return !!(((S.models || {})[slot]) || []).find((x) => x.name === name);
+}
+function engineMissing(e) {
+  const miss = [];
+  if (!modelsHas('diffusion_models', engineCkpt(e))) miss.push(engineCkpt(e));
+  const l = engineLora(e);
+  if (l && !modelsHas('loras', l)) miss.push(l);
+  if (e.dwd && !modelsHas('loras', e.dwd)) miss.push(e.dwd);
+  return miss;
+}
+function enginesForMode() {
+  return ENGINES.filter((e) => e.modes.indexOf(S.mode) >= 0);
+}
+function currentEngine() {
+  return ENGINES.find((e) => e.id === S.engine) || null;
+}
+
+function renderEngines() {
+  const box = $('engines');
+  if (!box) return;
+  const list = enginesForMode();
+  box.innerHTML = '';
+  for (const e of list) {
+    const miss = engineMissing(e);
+    const b = document.createElement('button');
+    b.className = 'chip' + (S.engine === e.id ? ' on' : '') + (miss.length ? ' disabled' : '');
+    b.dataset.engine = e.id;
+    b.innerHTML = '<b>' + esc(e.label) + '</b><span>' + esc(e.tag) + '</span>';
+    b.title = miss.length ? '缺少文件：' + miss.join('、') : e.note;
+    if (!miss.length) b.onclick = () => applyEngine(e.id);
+    box.appendChild(b);
+  }
+  const cur = currentEngine();
+  const noteEl = $('engNote');
+  if (noteEl) {
+    const miss = cur ? engineMissing(cur) : [];
+    if (cur && miss.length) {
+      noteEl.className = 'hint warnline';
+      noteEl.textContent = '缺少文件：' + miss.join('、');
+    } else if (cur) {
+      noteEl.className = 'hint';
+      noteEl.textContent = cur.note;
+    } else {
+      noteEl.className = 'hint hidden';
+      noteEl.textContent = '';
+    }
+  }
+}
+
+// Pinning an engine rewrites the hidden model switches plus sampler/steps/shift/
+// schedule; any previously auto-attached accelerator LoRA is swapped out, while
+// style LoRAs the user added by hand stay put.
+function applyEngine(id) {
+  const list = enginesForMode();
+  let e = list.find((x) => x.id === id);
+  // Default to the universal 8-step recipe; the fastest pi-H3 path is opt-in.
+  if (!e) {
+    e = list.find((x) => x.id === 'lx2v-8' && !engineMissing(x).length)
+      || list.find((x) => engineMissing(x).length === 0)
+      || list[0];
+  }
+  if (!e) return;
+  const ck = engineCkpt(e);
+  const ckSel = $('checkpoint');
+  if (ckSel && modelsHas('diffusion_models', ck)) ckSel.value = ck;
+  if ($('quantDit')) $('quantDit').value = e.quant;
+  if ($('sampler')) $('sampler').value = e.sampler;
+  if ($('steps')) $('steps').value = String(e.steps);
+  if ($('shift')) $('shift').value = e.shift;
+  S.knots = e.knots || '';
+  S.dwd = e.dwd || '';
+  S.engine = e.id;
+  const acc = engineLora(e);
+  S.loras = S.loras.filter((l) => !isTurboName(l.name));
+  if (acc && modelsHas('loras', acc)) S.loras.unshift({ name: acc, strength: 1, how: 'branch' });
+  S.loraAuto = acc || null;
+  if ($('samplerHint')) {
+    const t = '加速方案固定：' + e.tag + ' · ' + e.steps + ' 步 · ' + e.sampler;
+    $('samplerHint').textContent = t;
+    $('samplerHint').title = t;
+  }
+  renderEngines();
+  renderLoraChips();
+  renderLoraWarn();
+  syncModeFields();
+  updateCmdPreview();
+}
+
 
 function turboSteps(name) {
   return /4step/i.test(String(name || '')) ? 4 : 8;
 }
 
-// Switching mode must re-point the accelerator even after a manual pick: the
-// fl2v file simply does not load on a ref2va checkpoint. Style LoRAs are left
-// alone, only the mode-specific "turbo" file is swapped.
+// With presets the accelerator is pinned by the engine choice, so "ensure" just
+// re-applies it when the catalogue arrives or when the mode changed underneath.
 function ensureTurboLora() {
-  const key = turboKeyFor(S.mode);
-  if (!key) { renderLoraWarn(); return; }
-  const want = findTurboLora(S.mode);
-  if (!want) { renderLoraWarn(); return; }
-  const before = S.loras.map((l) => l.name).join('|');
-  S.loras = S.loras.filter((l) => !(isTurboName(l.name) && l.name !== want));
-  if (!S.loras.some((l) => l.name === want)) {
-    S.loras.unshift({ name: want, strength: 1, how: 'branch' });
-    S.loraAuto = want;
-  }
-  if (S.loras.map((l) => l.name).join('|') !== before) {
-    renderLoraChips();
-    syncSampler();
-  }
-  renderLoraWarn();
+  const list = enginesForMode();
+  if (!list.length) { renderLoraWarn(); return; }
+  const keep = list.some((e) => e.id === S.engine) ? S.engine : '';
+  applyEngine(keep);
 }
+
 function renderLoraWarn() {
   const el = $('loraWarn');
   if (!el) return;
-  const key = turboKeyFor(S.mode);
   const msgs = [];
-  if (key) {
-    const want = findTurboLora(S.mode);
-    const attached = S.loras.find((l) => isTurboName(l.name));
-    const steps = Number($('steps').value) || 8;
-    if (!want) {
-      msgs.push('缺少 8 步加速 LoRA（' + TURBO_LORAS[key][0] + '）。它是必选项，没有它少步出图质量会明显下降');
-    } else if (!attached) {
-      msgs.push('8 步加速 LoRA 必选：建议挂上 ' + want.replace(/\.safetensors$/i, ''));
-    } else {
-      const wantSteps = turboSteps(attached.name);
-      if (steps > wantSteps + 4) msgs.push('当前 ' + steps + ' 步，但加速 LoRA 是 ' + wantSteps + ' 步的，建议把步数对齐到 ' + wantSteps);
+  const e = currentEngine();
+  if (e) {
+    const miss = engineMissing(e);
+    if (miss.length) msgs.push('当前方案缺少文件：' + miss.join('、'));
+    const steps = Number($('steps').value) || 0;
+    if (!miss.length && steps && steps !== e.steps) {
+      msgs.push('方案是 ' + e.steps + ' 步，当前填了 ' + steps + ' 步；不确定就点回「' + e.label + '」');
+    }
+    const attach = S.loras.filter((l) => isTurboName(l.name));
+    const want = engineLora(e);
+    if (attach.length && want && !attach.some((l) => l.name === want)) {
+      msgs.push('挂的加速 LoRA 不是本方案的（' + attach.map((l) => l.name.replace(/\.safetensors$/i, '')).join('、') + '），点一下方案按钮就好');
     }
   }
   el.textContent = msgs.join('；');
@@ -839,6 +968,8 @@ function formPayload() {
     sampler: $('sampler').value,
     cfg: $('cfg').value,
     shift: $('shift').value,
+    knots: S.knots || '',
+    dwd: S.dwd || '',
     audio: $('audio').value,
     loras: S.loras,
     refs: S.refs.filter((r) => r.kind === 'ref'),
@@ -1504,23 +1635,11 @@ function wire() {
     renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
   };
   $('btn-lora-turbo').onclick = () => {
-    if (S.mode === 'still' || S.mode === 'r2i') { toast('静帧模式不用加速 LoRA，已经在 20 步'); return; }
-    S.loraTouched = true;
-    const list = S.models ? S.models.loras : [];
-    // Preference order matters: one alternation matched by list.find() picks
-    // whatever sorts first alphabetically, which is the 4-step file.
-    const prefer = /ref2va|refv2v|r2i/.test(S.mode)
-      ? [/ref2v_turbo_8step_v1\.1/i, /ref2v_turbo_8step_v1\.0/i, /ref2v_turbo_4step/i]
-      : [/fl2v_turbo_8step_v1\.1/i, /fl2v_turbo_8step_v1\.0_768p/i, /fl2v_turbo_8step_v1\.0/i, /fl2v_turbo_4step/i];
-    let hit = null;
-    for (const re of prefer) { hit = list.find((x) => re.test(x.name)); if (hit) break; }
-    if (!hit) hit = list.find((x) => /turbo/i.test(x.name) && /minimax|h3/i.test(x.name));
-    if (!hit) { toast('没找到加速 LoRA', true); return; }
-    const stepsFor = /4step/i.test(hit.name) ? 4 : 8;
-    S.loras = [{ name: hit.name, strength: 1, how: 'branch' }];
-    $('steps').value = stepsFor;
-    renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
-    toast('已载入 ' + hit.name.replace(/\.safetensors$/i, '') + ' · ' + stepsFor + ' 步');
+    // The accelerator now lives inside the engine preset; this shortcut just
+    // re-picks the universal 8-step recipe for the current mode.
+    applyEngine('lx2v-8');
+    const e = currentEngine();
+    toast(e ? '已切到「' + e.label + '」' : '当前模式没有 8 步方案');
   };
   // refs
   $('fileInput').onchange = async (ev) => {

@@ -1059,3 +1059,21 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .thumb.noposter{background:linear-gradient(135deg,#e8ecf7,#dbe2f2)}
 .thumb.noposter .playb{color:#8b93b5;text-shadow:none}
 .thumb img{display:block;width:100%;height:96px;object-fit:cover;background:#e9edf6}
+/* ------------------------------------------------------------- engine presets */
+.engines .chip {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 7px 13px; border-radius: 12px; background: #fff; cursor: pointer;
+  border: 1px solid var(--line); font: inherit; transition: .16s;
+}
+.engines .chip b { font-size: 13px; font-weight: 650; color: var(--text); letter-spacing: .2px; }
+.engines .chip span { font-size: 10.5px; color: var(--dim); letter-spacing: .3px; }
+.engines .chip:hover { border-color: #c3cddd; transform: translateY(-1px); box-shadow: 0 6px 16px -10px rgba(30,40,80,.4); }
+.engines .chip.on {
+  border-color: transparent; color: #fff;
+  background: linear-gradient(135deg, #7c5cff, #a855f7 60%, #ff7ab6);
+  box-shadow: 0 10px 24px -14px rgba(124,92,255,.85);
+}
+.engines .chip.on b { color: #fff; }
+.engines .chip.on span { color: rgba(255,255,255,.82); }
+.engines .chip.disabled { opacity: .45; cursor: not-allowed; }
+.engines .chip.disabled:hover { transform: none; box-shadow: none; }
