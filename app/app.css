@@ -1175,3 +1175,8 @@ body.shell-window .tabs .rail-btn { -webkit-app-region: no-drag; }
 .wbtn:active { background: rgba(15, 23, 42, .12); }
 .wbtn.close:active { background: #c93d42; color: #fff; }
 body.shell-window .topbar { padding-right: 8px; }
+/* ---- prompt helper: copy-a-brief flow ---- */
+.pp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.pp-actions .btn { height: 34px; }
+#pp-out { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12.5px; line-height: 1.55; }
+.actions .px { align-self: center; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,.55); color: #fff; font-size: 11px; letter-spacing: .02em; }

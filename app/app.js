@@ -1193,7 +1193,15 @@ function attachZoom(stage, media, onPct) {
     }).observe(stage);
   }
   report();
-  return { reset, scale: () => scale };
+  return {
+    reset,
+    scale: () => scale,
+    set(k) {
+      scale = Math.min(8, Math.max(0.25, k));
+      if (scale <= 1.001) { tx = 0; ty = 0; }
+      apply();
+    },
+  };
 }
 
 // Detaching a <video> from the DOM does not stop it playing in Chromium: the
@@ -1272,6 +1280,7 @@ function showResult(file) {
   else if (kind === 'audio') media = '<audio controls src="' + url + '"></audio>';
   else media = '<video class="zoomable" controls autoplay playsinline src="' + url + '"></video>';
   box.innerHTML = media + '<div class="actions">'
+    + (kind === 'image' ? '<span class="px" id="px-size" title="原图分辨率"></span><button class="btn mini" id="btn-1to1" title="放大到像素级细节（再点一次复位）">原始像素</button>' : '')
     + '<button class="btn mini" id="btn-zoom-result">大图</button>'
     + '<a class="btn mini" href="' + url + '" download="' + esc(file.name) + '">下载</a>'
     + '<button class="btn mini" id="btn-open-out">打开目录</button>'
@@ -1293,6 +1302,23 @@ function showResult(file) {
       mediaEl.addEventListener('click', () => {
         if (zoom.scale() <= 1.001) openLightbox(file, S.outputs);
       });
+      // Show what the file really is, and let one click jump to native pixels —
+      // "it looks like a thumbnail" usually means the pane is smaller than the
+      // picture, not that the picture is small.
+      const chip = $('px-size');
+      const one = $('btn-1to1');
+      const showPx = () => {
+        if (chip) chip.textContent = mediaEl.naturalWidth + '×' + mediaEl.naturalHeight;
+      };
+      if (mediaEl.complete) showPx(); else mediaEl.addEventListener('load', showPx, { once: true });
+      if (one) {
+        one.onclick = () => {
+          if (zoom.scale() > 1.001) { zoom.reset(); return; }
+          const fit = mediaEl.clientWidth || 1;
+          zoom.set(Math.min(4, mediaEl.naturalWidth / fit));
+          one.blur();
+        };
+      }
     } else {
       $('zoombadge').classList.add('hidden');
       box.classList.remove('zoomed');
@@ -1327,6 +1353,76 @@ function openPolish() {
 }
 
 function closePolish() { const m = $('pp-modal'); if (m) m.classList.add('hidden'); }
+
+// The prompt an AI is asked to follow. It has to be self-contained: whoever
+// pastes it into a chat window only sends this text plus their one-liner, so
+// every rule the model must respect lives here.
+function aiBrief() {
+  const brief = $('pp-brief').value.trim() || '（在这里写一句你想拍的东西）';
+  const secsInput = $('seconds');
+  const secs = (S.mode === 'still' ? 0 : (parseInt(secsInput && secsInput.value, 10) || 3));
+  const ratio = S.ratio || '16:9';
+  const modeName = { t2v: '文生视频', i2v: '图生视频（首帧）', ref2va: '参考图/视频转视频', refv2v: '参考视频转视频', still: '生成图像' }[S.mode] || '文生视频';
+  return [
+    '你是 MiniMax-H3（海螺 3）视频生成模型的提示词工程师。把下面这一句构想，扩写成可直接喂给模型的一段提示词。',
+    '',
+    '硬性格式（逐段输出这六个段名与冒号，不要代码块、不要额外解释）：',
+    'subject_definitions:',
+    '<Subject 1>: 角色或物件或场景的唯一标识（外观、服饰、发型、年龄感、颜色）。同名主体在后续段落必须一字不差地复用这个编号。',
+    '<Subject 2>: 最多三个主体。',
+    'summary:',
+    '一句话总述，60 字以内：谁、在哪、做什么、什么氛围。',
+    'retention_analysis:',
+    '逐条列出必须跨镜头保持一致的内容：外型、服饰、发型、道具、场景布局、色调。每条都要能对照前面的 subject 定义。',
+    'detailed_description:',
+    '[Shot 1] 0.0–2.0s: 景别 + 运镜 + 主体动作 + 环境细节 + 光线方向',
+    '[Shot 2] 2.0–4.0s: …',
+    '时间轴必须连续覆盖整段时长，相邻镜头主体一致、动作有因果，不要跳切到无关场景。',
+    'overall_soundscape:',
+    '环境声与动作音效（脚步、雨声、衣料摩擦、风），不要写背景音乐。',
+    'non_diegetic_music:',
+    '需要配乐就写风格 + BPM + 情绪；不需要写 none。',
+    '',
+    '写作规则：',
+    '1. 有台词或演唱时，必须写成 <d>[语言] 台词原文 </d>（例：<d>[Chinese] 快跑！</d>），并在 subject_definitions 里标明说话者编号。',
+    '2. 第一帧就是首帧构图，不要写「镜头从黑场淡入」这类前奏；每句描述都要能直接转成画面像素。',
+    '3. 写实风格：平光或阴天日光、深景深、手机前置镜头质感；禁止黄金时刻暖光、禁止浅景深虚化、禁止添加雀斑一类伪造细节。',
+    '4. 不要抽象形容词（「氛围感拉满」「电影级质感」），改写成具体可见的元素：光源位置、材质、颜色、景别、镜头运动。',
+    '5. 全程陈述句，不要出现「可能」「建议」「可以考虑」。',
+    '',
+    '这次要生成：' + modeName + '，画面比例 ' + ratio + (secs ? '，时长约 ' + secs + ' 秒（24fps）' : '，单张静帧') + '。',
+    '我的构想：' + brief,
+    '',
+    '直接输出六段内容。'
+  ].join('\n');
+}
+
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg);
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    toast(ok ? okMsg : '复制失败，请手动全选复制', !ok);
+    return ok;
+  }
+}
+
+function copyAiBrief() {
+  const text = aiBrief();
+  $('pp-out').value = text;
+  $('pp-copy-note').textContent = '已复制并填入下面的框。粘到 AI 网页跑完，再把它的回答粘回这个框，点「用这个」。';
+  copyText(text, '扩写指令已复制，去网页版粘贴即可');
+}
 
 async function runPolish() {
   const brief = $('pp-brief').value.trim();
@@ -1371,6 +1467,18 @@ function bindPolish() {
   $('pp-run').onclick = runPolish;
   $('pp-use').onclick = usePolish;
   $('pp-save').onclick = saveLlm;
+  $('pp-copy-ai').onclick = copyAiBrief;
+  $('pp-paste-back').onclick = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t.trim()) { toast('剪贴板是空的', true); return; }
+      $('pp-out').value = t.trim();
+      toast('已从剪贴板读入，检查无误后点「用这个」');
+    } catch (e) {
+      $('pp-out').focus();
+      toast('浏览器不允许读剪贴板，请手动 Ctrl+V', true);
+    }
+  };
   $('pp-modal').addEventListener('click', (e) => { if (e.target === $('pp-modal')) closePolish(); });
 }
 // ------------------------------------------------------------------ lightbox
