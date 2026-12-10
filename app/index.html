@@ -48,6 +48,7 @@
   <section class="view active" id="view-render">
     <div class="render-grid">
       <div class="panel form-panel">
+        <div class="form-scroll">
         <div class="field">
           <label>模式</label>
           <div class="segmented" id="modes">
@@ -56,8 +57,7 @@
             <button data-mode="ref2va">参考图</button>
             <button data-mode="refv2v">参考视频</button>
             <button data-mode="still">生成图像</button>
-            <button data-mode="r2i">参考转图</button>
-          </div>
+              </div>
           <div class="hint hidden" id="mode-note"></div>
         </div>
 
@@ -219,6 +219,7 @@
           </div>
         </details>
 
+        </div>
         <div class="runbar">
           <button class="btn primary" id="btn-run">开始生成</button>
           <button class="btn danger" id="btn-cancel" disabled>停止</button>

@@ -496,7 +496,7 @@ const ENGINES = [
   {
     id: 'still-20', label: '静帧 20 步', tag: 'Image',
     note: '图像底座没有蒸馏 LoRA，跑满 20 步细节才立得住',
-    modes: ['still', 'r2i'],
+    modes: ['still'],
     ckpt: 'minimax-h3-image-int4.safetensors',
     quant: 'w4a8', sampler: 'euler', steps: 20, shift: '12/3', knots: '',
     dwd: '', lora: null,
@@ -649,7 +649,7 @@ const REF_HINT = {
   ref2va: '参考图 / 视频 / 音频：人物、场景、音色',
   refv2v: '参考视频：动作与镜头',
   still: '这个模式不需要参考素材',
-  r2i: '参考图：按它改写画面',
+  still: '可加参考图：按它改写画面',
 };
 
 function syncModeFields() {
@@ -671,7 +671,7 @@ function syncModeFields() {
   if (cfgHint) cfgHint.textContent = lock ? '固定 1（蒸馏权重）' : '> 1 才启用负向提示词';
   if (audioRow) audioRow.classList.toggle('off', img);
 
-  const wantsRefs = !(S.mode === 't2v' || S.mode === 'still');
+  const wantsRefs = S.mode !== 't2v';
   if (refsWrap) refsWrap.classList.toggle('off', !wantsRefs);
   const label = $('refsLabel');
   if (label) label.textContent = REF_HINT[S.mode] || '参考素材';
@@ -881,7 +881,7 @@ const SLOT_DEFS = {
   ],
   ref2va: [{ kind: 'ref', label: '参考素材', note: '图 / 视频 / 音频', accept: 'image/*,video/*,audio/*', multi: true }],
   refv2v: [{ kind: 'ref', label: '参考视频', note: '动作与镜头', accept: 'video/*' }],
-  r2i: [{ kind: 'ref', label: '参考图', note: '构图与主体', accept: 'image/*' }],
+  still: [{ kind: 'ref', label: '参考图', note: '可选 · 构图与主体', accept: 'image/*', multi: true }],
 };
 
 function slotDefs() { return SLOT_DEFS[S.mode] || []; }
@@ -1110,7 +1110,6 @@ async function startRender() {
     if (!payload.refs.length) { toast('该模式至少需要一个参考文件', true); return; }
   }
   if (S.mode === 'i2v' && !payload.firstFrame) { toast('请先选一张首帧图片', true); return; }
-  if (S.mode === 'r2i' && !payload.refs.length) { toast('请添加参考图', true); return; }
   clearLog('log');
   S.startedAt = 0;
   try {
@@ -1704,9 +1703,6 @@ function wire() {
     if (looksImage && (S.mode === 't2v')) {
       setMode('i2v');
       toast('已切到「图生视频」，图片作为首帧');
-    } else if (looksImage && S.mode === 'still') {
-      setMode('r2i');
-      toast('已切到「参考转图」，图片作为参考图');
     }
     const defs0 = slotDefs();
   const emptyDef = defs0.find((d) => !S.refs.some((r) => r.kind === d.kind)) || defs0[0];

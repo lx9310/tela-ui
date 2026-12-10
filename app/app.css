@@ -1143,3 +1143,7 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 }
 .out-panel .result img, .out-panel .result video { max-height: 100%; }
 .out-panel .log { flex: 0 0 auto; height: 200px; min-height: 120px; max-height: 30vh; }
+/* ------------------------------------------------- form scroll container */
+.form-panel { display: flex; flex-direction: column; max-height: calc(100vh - 150px); overflow: hidden; }
+.form-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; scrollbar-gutter: stable; }
+.form-panel .runbar { flex: 0 0 auto; background: #fff; }
