@@ -1150,3 +1150,28 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 /* --------------------------------------- preview media never escapes its box */
 .result { box-sizing: border-box; }
 .out-panel .result video { max-height: 100%; max-width: 100%; }.jobchips .m { flex: 0 0 auto; white-space: nowrap; overflow: visible; text-overflow: clip; }
+/* ------------------------------------------------ frameless shell window chrome */
+.topbar { position: relative; z-index: 30; }
+body.shell-window .topbar { -webkit-app-region: drag; }
+body.shell-window .topbar button,
+body.shell-window .topbar input,
+body.shell-window .topbar .badge,
+body.shell-window .topbar .ui-ver { -webkit-app-region: no-drag; }
+body.shell-window .tabs { -webkit-app-region: drag; }
+body.shell-window .tabs button,
+body.shell-window .tabs .env-chip,
+body.shell-window .tabs .rail-btn { -webkit-app-region: no-drag; }
+
+.wctl { display: flex; align-items: center; gap: 2px; margin-left: 6px; -webkit-app-region: no-drag; }
+.wctl.hidden { display: none; }
+.wbtn {
+  width: 38px; height: 30px; border: 0; border-radius: 8px; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: transparent; color: #5b6478;
+  transition: background .12s ease, color .12s ease;
+}
+.wbtn:hover { background: rgba(15, 23, 42, .07); color: #1f2430; }
+.wbtn.close:hover { background: #e5484d; color: #fff; }
+.wbtn:active { background: rgba(15, 23, 42, .12); }
+.wbtn.close:active { background: #c93d42; color: #fff; }
+body.shell-window .topbar { padding-right: 8px; }

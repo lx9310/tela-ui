@@ -1,16 +1,16 @@
 {
-    "version":  "1.2.40",
+    "version":  "1.2.41",
     "released":  "2026-12-10",
     "notes":  [
-                  "新增桌面外壳：Tela.exe（Electron），双击即开原生窗口，不再是浏览器标签页",
-                  "外壳只负责窗口；app\\ 里的界面代码仍可自更新，更新后自动重载",
-                  "关闭窗口即退出后台进程，不会残留 node"
+                  "桌面版去掉系统标题栏，改用自家顶栏（可直接拖动窗口）",
+                  "右上角「打开输出目录」右侧新增最小化 / 最大化 / 关闭三个按钮",
+                  "最大化后按钮自动切成「还原」图标，关闭按钮悬停变红"
               ],
-    "generatedAt":  "2026-12-10 14:19:52",
+    "generatedAt":  "2026-12-10 14:42:20",
     "files":  {
-                  "app.js":  "4de4ce09dcd17a116ecd81c31b5abc3f5dda5bac56ae20b2fbad15f3b362c7e5",
+                  "app.js":  "d2c71ecd4e4e486dde05bba0567a54244933dc881c83d1bd731196d9c1567774",
                   "server.js":  "87463f739a57321d213d96fd28204c2c7bc38a49ca9f11140d9d67a43b197d24",
-                  "index.html":  "425231484ac3fe931fa654c203c7409dbe75b67845a4b75105d82578aa17e4ce",
-                  "app.css":  "67c69806fc3c83371b3180556512ef66fe8b5e15dde2ec770bb7003de17970e7"
+                  "index.html":  "8f13bb4d6b146eba98f16d6aa05ed1efedf2c16404bec6cccada119aabc46d51",
+                  "app.css":  "81dd12379cf6e2b71a2f6b41a40bd24bcc14f8661b17f7d9e4bf1816427f5ea2"
               }
 }

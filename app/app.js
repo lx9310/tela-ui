@@ -1780,6 +1780,7 @@ function wire() {
   $('btn-self-check').onclick = () => pollUiUpdate(false);
   $('btn-self-update').onclick = () => selfUpdate('apply');
   $('btn-feedback').onclick = openFeedback;
+  bindWindowControls();
   $('fb-close').onclick = closeFeedback;
   $('fb-send').onclick = openGithubIssue;
   $('fb-mail').onclick = sendFeedback;
@@ -2203,6 +2204,30 @@ function bindRecentPanel() {
   };
   if (inRail) inRail.onclick = flip;
   if (inBar) inBar.onclick = flip;
+}
+
+// ------------------------------------------------------------------ window chrome
+const WIN_ICON_MAX = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+const WIN_ICON_RESTORE = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="2.4" y="3.7" width="5.5" height="5.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.05"/><path d="M4.3 3.7v-.6a1.3 1.3 0 0 1 1.3-1.3h3.2a1.3 1.3 0 0 1 1.3 1.3v3.2a1.3 1.3 0 0 1-1.3 1.3h-.6" fill="none" stroke="currentColor" stroke-width="1.05"/></svg>';
+
+function bindWindowControls() {
+  const bar = $('wctl');
+  const shellApi = window.telaShell;
+  if (!bar) return;
+  if (!shellApi) { bar.classList.add('hidden'); return; }
+  document.body.classList.add('shell-window');
+  bar.classList.remove('hidden');
+  const maxBtn = $('btn-win-max');
+  $('btn-win-min').onclick = () => shellApi.minimize();
+  maxBtn.onclick = () => shellApi.toggleMaximize();
+  $('btn-win-close').onclick = () => shellApi.close();
+  const applyMax = (on) => {
+    maxBtn.innerHTML = on ? WIN_ICON_RESTORE : WIN_ICON_MAX;
+    maxBtn.title = on ? '还原' : '最大化';
+    maxBtn.setAttribute('aria-label', maxBtn.title);
+  };
+  Promise.resolve(shellApi.isMaximized()).then(applyMax).catch(() => {});
+  shellApi.onMaximizeChange(applyMax);
 }
 
 // ------------------------------------------------------------------ boot
