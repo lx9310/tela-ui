@@ -1196,3 +1196,25 @@ body.shell-window .topbar { padding-right: 8px; }
 .pp-ref span { font-size: 11px; color: #8894ab; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
 /* ------------------------------------------- collapsible log (gives the stage room) */
 .out-panel .log.folded { height: 54px; min-height: 54px; }
+/* ------------------------------------------- restart mask (UI self-update) */
+#restart-mask {
+  position: fixed; inset: 0; z-index: 9999;
+  display: grid; place-items: center;
+  background: rgba(238, 241, 247, .78);
+  backdrop-filter: blur(8px);
+}
+#restart-mask.hidden { display: none; }
+#restart-mask .rm-box {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 26px 34px; border-radius: 18px; text-align: center;
+  background: #fff; border: 1px solid var(--line);
+  box-shadow: 0 24px 60px -30px rgba(15, 23, 42, .5);
+}
+#restart-mask b { font-size: 16px; color: var(--ink); }
+#restart-mask span { font-size: 12.5px; color: #64748b; max-width: 320px; line-height: 1.7; }
+#restart-mask .rm-spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid rgba(124, 92, 255, .22); border-top-color: #7c5cff;
+  animation: rm-spin .8s linear infinite;
+}
+@keyframes rm-spin { to { transform: rotate(360deg); } }

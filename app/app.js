@@ -574,9 +574,11 @@ function applyEngine(id) {
   const ckSel = $('checkpoint');
   if (ckSel && modelsHas('diffusion_models', ck)) ckSel.value = ck;
   if ($('quantDit')) $('quantDit').value = e.quant;
-  if ($('sampler')) $('sampler').value = e.sampler;
-  if ($('steps')) $('steps').value = String(e.steps);
-  if ($('shift')) $('shift').value = e.shift;
+  if (!RESTORE_LOCK) {
+    if ($('sampler')) $('sampler').value = e.sampler;
+    if ($('steps')) $('steps').value = String(e.steps);
+    if ($('shift')) $('shift').value = e.shift;
+  }
   S.knots = e.knots || '';
   S.dwd = e.dwd || '';
   S.engine = e.id;
@@ -614,6 +616,8 @@ function ensureTurboLora() {
 }
 
 function renderLoraWarn() {
+  if (RESTORE_LOCK) return;   // restoring a draft: the user already chose these numbers
+
   const el = $('loraWarn');
   if (!el) return;
   const msgs = [];
@@ -2040,7 +2044,9 @@ async function selfUpdate(action) {
       toast(r.available ? '发现新版本 v' + r.latest : '已是最新');
     } else {
       toast('已更新到 v' + r.latest + '，界面正在重启…');
-      setTimeout(() => location.reload(), 2500);
+      saveDraft(true);
+      showRestartMask();
+      waitForServer().then(() => location.reload());
     }
   } catch (e) { toast(e.message, true); }
 }
@@ -2414,15 +2420,176 @@ function bindWindowControls() {
 }
 
 // ------------------------------------------------------------------ boot
+// ------------------------------------------------------------------ draft session
+// An in-app update restarts the server and reloads this page. Everything the
+// user typed (mode, prompt, knobs, LoRA chain, uploaded references) is stashed
+// in localStorage so the reload comes back to exactly the same form.
+const DRAFT_KEY = 'tela.draft.v1';
+let RESTORE_LOCK = false;
+let DRAFT = null;
+let draftTimer = 0;
+
+function draftTargets() {
+  return ['prompt', 'negative', 'seconds', 'steps', 'seed', 'sampler', 'audio', 'cfg', 'shift', 'tier']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+}
+
+function captureDraft() {
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+  return {
+    at: Date.now(),
+    mode: S.mode,
+    ratio: S.ratio,
+    prompt: val('prompt'),
+    negative: val('negative'),
+    tier: val('tier'),
+    seconds: val('seconds'),
+    steps: val('steps'),
+    seed: val('seed'),
+    sampler: val('sampler'),
+    audio: val('audio'),
+    cfg: val('cfg'),
+    shift: val('shift'),
+    loras: (S.loras || []).map((l) => ({ name: l.name, weight: l.weight, mode: l.mode })),
+    refs: (S.refs || []).map((r) => ({ kind: r.kind, path: r.path, name: r.name, rel: r.rel })),
+    tab: (document.querySelector('#tabs button.active') || {}).dataset ?
+      (document.querySelector('#tabs button.active').dataset.view || 'render') : 'render',
+  };
+}
+
+function saveDraft(force) {
+  try {
+    const d = captureDraft();
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    DRAFT = d;
+  } catch (_) { /* quota / private mode */ }
+}
+
+function bindDraftWatch() {
+  const bump = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => saveDraft(), 350); };
+  draftTargets().forEach((el) => {
+    el.addEventListener('input', bump);
+    el.addEventListener('change', bump);
+  });
+  ['ratios', 'engines', 'lora-list', 'slots'].forEach((id) => {
+    const box = document.getElementById(id);
+    if (box) box.addEventListener('click', bump);
+  });
+  window.addEventListener('beforeunload', () => saveDraft(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(true); });
+}
+
+// Runs before the state arrives: restore what does not depend on the model list.
+function restoreDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) { d = null; }
+  if (!d) return;
+  DRAFT = d;
+  if (d.mode) { try { setMode(d.mode); } catch (_) {} }
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
+  set('prompt', d.prompt);
+  set('negative', d.negative);
+  set('seconds', d.seconds);
+  set('steps', d.steps);
+  set('seed', d.seed);
+  set('sampler', d.sampler);
+  set('audio', d.audio);
+  set('cfg', d.cfg);
+  set('shift', d.shift);
+  if (d.ratio) { S.ratio = d.ratio; try { renderRatios(); } catch (_) {} }
+  try { updateCmdPreview(); } catch (_) {}
+}
+
+// Runs after /api/state: LoRA chain and references need the model inventory and
+// the upload registry, so they are re-attached here.
+function applyDraftAfterState() {
+  const d = DRAFT;
+  if (!d) return;
+  if (d.tier) { const el = document.getElementById('tier'); if (el) { el.value = d.tier; el.dispatchEvent(new Event('change')); } }
+  if (Array.isArray(d.loras) && d.loras.length) {
+    const have = new Set(((S.models && S.models.loras) || []).map((l) => l.name));
+    S.loras = d.loras.filter((l) => have.has(l.name)).map((l) => ({ name: l.name, weight: l.weight, mode: l.mode }));
+    S.loraTouched = true;
+    try { renderLoraChips(); } catch (_) {}
+  }
+  if (Array.isArray(d.refs) && d.refs.length) {
+    S.refs = [];
+    for (const r of d.refs) {
+      if (!r || !r.path) continue;
+      try { addRef(r.kind, r.path, r.rel || ''); } catch (_) {}
+    }
+  }
+  // Engines re-pin steps/sampler while the state loads, so the user's typed
+  // knobs are applied one final time — this is a restore, not a default.
+  try { syncModeFields(); } catch (_) {}
+  const set2 = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
+  set2('steps', d.steps);
+  set2('seconds', d.seconds);
+  set2('seed', d.seed);
+  set2('sampler', d.sampler);
+  set2('cfg', d.cfg);
+  set2('shift', d.shift);
+  set2('audio', d.audio);
+  try { renderLoraWarn(); } catch (_) {}
+  try { updateCmdPreview(); } catch (_) {}
+  if (d.tab && d.tab !== 'render') {
+    const btn = document.querySelector('#tabs button[data-view="' + d.tab + '"]');
+    if (btn) btn.click();
+  }
+}
+
+function showRestartMask() {
+  let m = document.getElementById('restart-mask');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'restart-mask';
+    m.innerHTML = '<div class="rm-box"><div class="rm-spin"></div><b>界面正在重启…</b>'
+      + '<span>正在等新版本起来，你填的内容和参考图已经存好，回来自动还原。</span></div>';
+    document.body.appendChild(m);
+  }
+  m.classList.remove('hidden');
+}
+
+// Poll until the restarted server answers again (max 2 minutes).
+function waitForServer(maxSec) {
+  const deadline = Date.now() + (maxSec || 120) * 1000;
+  return new Promise((resolve) => {
+    const tick = async () => {
+      try {
+        const r = await fetch('/api/state?ping=1', { cache: 'no-store' });
+        if (r.ok) { resolve(true); return; }
+      } catch (_) { /* still down */ }
+      if (Date.now() > deadline) { resolve(false); return; }
+      setTimeout(tick, 900);
+    };
+    setTimeout(tick, 600);
+  });
+}
+
+function reloadKeepingDraft() {
+  saveDraft(true);
+  location.reload();
+}
 (async function boot() {
   wire();
   startUpdateWatch();
   bindLightbox();
   bindPolish();
   bindRecentPanel();
+  bindDraftWatch();
   setMode('t2v');
+  RESTORE_LOCK = true;
+  restoreDraft();
   try { await loadState(); }
-  catch (e) { toast('连接后端失败：' + e.message, true); }
+  catch (e) {
+    // The server restarts itself after a UI update; keep the form usable and
+    // keep retrying instead of leaving a dead page behind.
+    toast('后端还没就绪，正在重连…', true);
+    waitForServer().then(() => reloadKeepingDraft());
+  }
+  applyDraftAfterState();
+  setTimeout(() => { RESTORE_LOCK = false; }, 1500);
   connectSSE();
   // first run: fill the GPU badge from doctor in the background
   runDoctor().catch(() => {});
