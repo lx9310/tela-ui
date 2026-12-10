@@ -1,13 +1,13 @@
 {
-    "version":  "1.2.42",
+    "version":  "1.2.43",
     "released":  "2026-12-10",
     "notes":  [
-                  "安装包瘦身：语言包只留中/英/繁，去掉软件渲染器，体积 268 MB → 226 MB",
-                  "压缩包改用 7z（LZMA2），下载体积从 111 MB 降到约 70 MB"
+                  "修：开屏动画只剩白屏 —— 启动时的媒体清理把开屏视频的 src 一起清掉了",
+                  "开屏视频现在不受结果面板/灯箱的播放互斥影响，正常播完再收起"
               ],
-    "generatedAt":  "2026-12-10 15:00:22",
+    "generatedAt":  "2026-12-10 15:13:13",
     "files":  {
-                  "app.js":  "d2c71ecd4e4e486dde05bba0567a54244933dc881c83d1bd731196d9c1567774",
+                  "app.js":  "15a6923287de3b4c0894518d7a5a6aa77c2564f0baff0d687e32213f56f787a0",
                   "server.js":  "87463f739a57321d213d96fd28204c2c7bc38a49ca9f11140d9d67a43b197d24",
                   "index.html":  "8f13bb4d6b146eba98f16d6aa05ed1efedf2c16404bec6cccada119aabc46d51",
                   "app.css":  "81dd12379cf6e2b71a2f6b41a40bd24bcc14f8661b17f7d9e4bf1816427f5ea2"

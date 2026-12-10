@@ -1223,6 +1223,8 @@ const LIVE_MEDIA = new Set();
 
 function stopEl(el) {
   if (!el) return;
+  // the intro clip owns its own lifetime: killing it leaves a white curtain
+  if (el.id === 'splashVideo' || (el.closest && el.closest('#splash'))) return;
   try {
     el.pause();
     el.currentTime = 0;
@@ -1239,7 +1241,8 @@ function trackMedia(el) {
 }
 
 function killMedia(keep) {
-  const all = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+  const all = Array.prototype.slice.call(document.querySelectorAll('video,audio'))
+    .filter((el) => el.id !== 'splashVideo' && !(el.closest && el.closest('#splash')));
   for (const el of LIVE_MEDIA) if (all.indexOf(el) < 0) all.push(el);
   for (const el of all) {
     if (keep && (el === keep || (keep.contains && keep.contains(el)))) continue;
