@@ -570,9 +570,12 @@ function turboSteps(name) {
 // With presets the accelerator is pinned by the engine choice, so "ensure" just
 // re-applies it when the catalogue arrives or when the mode changed underneath.
 function ensureTurboLora() {
+  // Before the catalogue lands every preset looks "missing"; wait for it so the
+  // boot-time call cannot pin the wrong engine.
+  if (!S.models) { renderLoraWarn(); return; }
   const list = enginesForMode();
   if (!list.length) { renderLoraWarn(); return; }
-  const keep = list.some((e) => e.id === S.engine) ? S.engine : '';
+  const keep = list.find((e) => e.id === S.engine && !engineMissing(e).length) ? S.engine : '';
   applyEngine(keep);
 }
 
