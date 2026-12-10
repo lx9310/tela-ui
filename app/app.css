@@ -145,7 +145,7 @@ body::before {
 @keyframes tabIn { from { transform: scaleX(.2); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 
 /* ------------------------------------------------------------- views */
-main { flex: 1; padding: 12px 20px 28px; overflow: auto; }
+main { flex: 1; padding: 12px 20px 14px; overflow: hidden; }
 .view { display: none; animation: viewIn .32s ease both; }
 .view.active { display: block; }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -1098,12 +1098,12 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .recent-rail {
   display: flex; flex-direction: column; gap: 8px; min-width: 0;
   align-self: start; position: sticky; top: 78px;
-  max-height: calc(100vh - 120px); padding: 13px 12px 10px;
+  max-height: calc(100vh - 150px); padding: 13px 12px 10px;
 }
 .recent-rail .recent-head { margin-bottom: 2px; }
 .recent-rail .recent-head > span:first-child { font-size: 12.5px; }
 .recent-rail .thumbs.col {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0;
   overflow-y: auto; overflow-x: hidden; padding: 2px 2px 4px;
 }
 .recent-rail .thumbs.col::-webkit-scrollbar { width: 6px; height: 0; }
@@ -1114,3 +1114,32 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .rail-btn { margin-left: 6px; height: 26px; padding: 0 8px; font-size: 12px; }
 .rail-btn.on { color: #4f46e5; background: rgba(124, 92, 255, .12); }
 .rail-btn.on:hover { background: rgba(124, 92, 255, .2); }
+/* --------------------------------------------------- fixed-height work area */
+/* The page itself never scrolls: the form and the log scroll inside their
+   own panels, so the layout stays put when content grows. */
+.form-panel {
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+.form-panel::-webkit-scrollbar { width: 6px; }
+.form-panel::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, .14); border-radius: 3px; }
+.form-panel .runbar {
+  position: sticky; bottom: -1px; z-index: 3; margin: 0 -15px -11px;
+  padding: 10px 15px 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, .94) 34%, #fff 100%);
+  backdrop-filter: blur(6px);
+}
+/* ------------------------------------------- middle column fits the viewport */
+.out-panel { max-height: calc(100vh - 150px); overflow: hidden; }
+.out-panel .stage-wrap {
+  flex: 1 1 auto; min-height: 140px;
+  display: flex; align-items: center; justify-content: center;
+}
+.out-panel .result {
+  height: 100%; max-height: 100%; min-height: 0;
+  box-shadow: none; background: transparent; border: 0;
+}
+.out-panel .result img, .out-panel .result video { max-height: 100%; }
+.out-panel .log { flex: 0 0 auto; height: 200px; min-height: 120px; max-height: 30vh; }
