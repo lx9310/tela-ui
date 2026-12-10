@@ -165,7 +165,7 @@ main { flex: 1; padding: 12px 20px 28px; overflow: auto; }
 
 .render-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, .98fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 16px;
   align-items: start;
 }
@@ -1085,3 +1085,8 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .reqnote{font-size:11.5px;color:var(--dim)}
 .reqdest{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#475569;word-break:break-all}
 .reqact{display:flex;gap:6px;flex:0 0 auto}
+/* ------------------------------------------------------- narrower left column */
+/* 2:3 split gives the preview the room it deserves; long hints may wrap to two lines. */
+#engNote{white-space:normal;line-height:1.45}
+.form-panel .row2{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.3fr)}
+.form-panel .row2 .hint{white-space:normal}
