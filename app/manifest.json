@@ -1,15 +1,16 @@
 {
-    "version":  "1.2.31",
+    "version":  "1.2.32",
     "released":  "2026-12-10",
     "notes":  [
-                  "修：启动时过早锁定加速方案，导致文生视频默认落到 pi-H3 4 步而不是 8 步",
-                  "方案切换时若当前方案缺文件会自动回落到可用方案"
+                  "模型页新增缺件体检：每个方案缺哪个文件、多大、放到哪个目录、下载地址都直接列出来",
+                  "缺文件的方案按钮会自动置灰并说明原因",
+                  "一键复制全部下载地址"
               ],
-    "generatedAt":  "2026-12-10 11:33:46",
+    "generatedAt":  "2026-12-10 11:56:09",
     "files":  {
-                  "app.js":  "70a304d73bc472c1fc15eb07efec192da006be908a81b16e907bb654a4d3853c",
-                  "server.js":  "19fb35d5111ae1a4551487df6a9147360cbb2fec0ac95a1b2a6ff1bc73118ce8",
-                  "index.html":  "e41cf7aecac80c53cf672de5b9350868a4f4f234a05bcd80927e3f2fb90d90c2",
-                  "app.css":  "70eaf60bfd3a1bec9799409d5157f2b72e985d261e3180f31ada5c644c8d76bc"
+                  "app.js":  "3b98c527685dfcd084244314c8153b925c0218f03d748227a22d8b13dfb2f137",
+                  "server.js":  "87463f739a57321d213d96fd28204c2c7bc38a49ca9f11140d9d67a43b197d24",
+                  "index.html":  "314ada1d91080dfb8976d061a5269c952caeebfde24ea0cb6d177db7061e0025",
+                  "app.css":  "2b691922627917dc8374bab9339912a6a5ae58e6d1bef7734de453f9bb58b6d7"
               }
 }

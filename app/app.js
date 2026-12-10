@@ -127,10 +127,42 @@ async function loadState() {
   renderRecent();
   if (st.job) applyJob(st.job, true);
   if (st.perf) applyPerf(st.perf);
+  if (st.req) applyReq(st.req);
   if ($('audioNorm')) $('audioNorm').checked = st.audioNorm !== false;
   updateCmdPreview();
 }
 
+// ------------------------------------------------------- missing-model checklist
+// Presets pin exact files; for a friend who only grabbed the Ref2VA family this
+// is the difference between "why did it fail" and a link they can click.
+function applyReq(req) {
+  const card = $('req-card');
+  if (!card) return;
+  const miss = (req && req.missing) || [];
+  if (!miss.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  $('req-title').textContent = '缺 ' + miss.length + ' 个模型文件（' + (req.broken || []).length + ' 个方案不可用）';
+  $('req-sub').textContent = '下载后放到下面写的目录里，文件名不要改；放好点右上角「刷新」。';
+  const box = $('req-list');
+  box.innerHTML = '';
+  for (const it of miss) {
+    const row = document.createElement('div');
+    row.className = 'reqrow';
+    row.innerHTML =
+      '<div class="reqinfo"><b>' + esc(it.name) + '</b>'
+      + '<span class="reqnote">' + esc(it.note || '') + ' · ' + fmtBytes(it.size) + '</span>'
+      + '<span class="reqdest">放到 ' + esc(it.dest) + '</span></div>'
+      + '<div class="reqact"><button class="btn mini primary" data-url="' + esc(it.url) + '">打开下载页</button>'
+      + '<button class="btn mini ghost" data-copy="' + esc(it.url) + '">复制地址</button></div>';
+    box.appendChild(row);
+  }
+  box.querySelectorAll('[data-url]').forEach((b) => { b.onclick = () => window.open(b.dataset.url, '_blank'); });
+  box.querySelectorAll('[data-copy]').forEach((b) => {
+    b.onclick = async () => { await copyText(b.dataset.copy); toast('地址已复制'); };
+  });
+  const all = $('btn-copy-missing');
+  if (all) all.onclick = async () => { await copyText(miss.map((x) => x.url).join('\n')); toast('已复制 ' + miss.length + ' 个地址'); };
+}
 // The UI is shipped on its own, so tell the user what it found (or what it is
 // missing) instead of failing at render time.
 // Engine updates only make sense for a runtime\current install: a bare release

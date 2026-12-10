@@ -1216,6 +1216,49 @@ function modelsSnapshot() {
   return r;
 }
 
+// Every preset pins an exact file set. A friend who only grabbed the Ref2VA
+// family should be told what is missing *and* where to fetch it instead of
+// watching a render fail on an unreadable weight.
+const MODEL_REQ = [
+  ['minimax-h3-ref2va-int4.safetensors', 'diffusion_models', 11773628456, 'https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/dit/minimax-h3-ref2va-int4.safetensors', '参考图 / 参考视频底座', ['pika-6', 'lx2v-8']],
+  ['minimax-h3-fl2va-int4.safetensors', 'diffusion_models', 11776375210, 'https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/dit/minimax-h3-fl2va-int4.safetensors', '文生 / 图生 / 首尾帧底座', ['lx2v-8']],
+  ['minimax-h3-image-int4.safetensors', 'diffusion_models', 11785306586, 'https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/dit/minimax-h3-image-int4.safetensors', '静帧 / 参考转图底座', ['still-20']],
+  ['minimax_h3_fl2va_pruned_int8_convrot.safetensors', 'diffusion_models', 20974071776, 'https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors', 'pi-H3 专用 INT8 底座', ['pih3-4']],
+  ['pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors', 'loras', 2188760000, 'https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors', 'pi-H3 4 步 DWD 适配器', ['pih3-4']],
+  ['pika_h3_flex_ref2va_comfy_bf16.safetensors', 'loras', 1955000000, 'https://huggingface.co/Pika-Labs/Pika-H3-Flex/resolve/main/comfy/loras/pika_h3_flex_ref2va_comfy_bf16.safetensors', 'Pika 6 步加速 LoRA（参考）', ['pika-6']],
+  ['pika_h3_flex_fl2va_comfy_bf16.safetensors', 'loras', 1955000000, 'https://huggingface.co/Pika-Labs/Pika-H3-Flex/resolve/main/comfy/loras/pika_h3_fl2va_comfy_bf16.safetensors', 'Pika 加速 LoRA（文生视频，可选）', []],
+  ['minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors', 'loras', 1955000000, 'https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors', 'LightX2V 8 步加速 LoRA（参考）', ['lx2v-8']],
+  ['minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors', 'loras', 1955000000, 'https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors', 'LightX2V 8 步加速 LoRA（文生）', ['lx2v-8']],
+  ['qwen3vl_32b_minimax_h3_int4.safetensors', 'text_encoders', 14725124160, 'https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors', '文本编码器（每台机器都要）', ['pika-6', 'lx2v-8', 'pih3-4', 'still-20']],
+  ['minimax_h3_video_vae_int8_convrot.safetensors', 'vae', 2811065184, 'https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors', '视频 VAE', ['pika-6', 'lx2v-8', 'pih3-4']],
+  ['minimax_h3_audio_vae_fp32.safetensors', 'vae', 605254808, 'https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors', '音频 VAE（要声音就得有）', ['pika-6', 'lx2v-8', 'pih3-4']],
+  ['ostris_h3_image_vae_fp16.safetensors', 'vae', 1168505512, 'https://huggingface.co/ostris/ostris_h3_image_vae/resolve/main/ostris_h3_image_vae_fp16.safetensors', '静帧 VAE', ['still-20']],
+];
+
+function reqSnapshot() {
+  const have = {};
+  const has = (slot, name) => {
+    const key = slot + '/' + name;
+    if (key in have) return have[key];
+    let ok = false;
+    try { ok = fs.existsSync(path.join(MODELS, slot, name)); } catch (_) { ok = false; }
+    have[key] = ok;
+    return ok;
+  };
+  const items = MODEL_REQ.map(([name, slot, size, url, note, presets]) => ({
+    name, slot, size, url, note, presets,
+    dest: path.join(MODELS, slot),
+    ok: has(slot, name),
+  }));
+  const missing = items.filter((x) => !x.ok);
+  const broken = [];
+  for (const p of ['pih3-4', 'pika-6', 'lx2v-8', 'still-20']) {
+    const need = items.filter((x) => x.presets.indexOf(p) >= 0);
+    if (need.some((x) => !x.ok)) broken.push(p);
+  }
+  return { modelsDir: MODELS, items, missing, broken };
+}
+
 function envSnapshot() {
   return {
     root: ENV.root || '',
@@ -1755,6 +1798,7 @@ const server = http.createServer(async (req, res) => {
         job: snapJob(),
         audioNorm: CONFIG.audioNorm !== false,
         perf: perfSnapshot(),
+    req: reqSnapshot(),
         running: !!(job && job.status === 'running'),
       });
     }
