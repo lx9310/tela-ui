@@ -1,7 +1,10 @@
 {
-    "version":  "1.2.41",
+    "version":  "1.2.42",
     "repo":  "lx9310/tela-ui",
     "branch":  "main",
     "source":  "",
-    "contact":  "lx9310@users.noreply.github.com"
+    "contact":  "lx9310@users.noreply.github.com",
+    "latest":  "1.2.41",
+    "updateAvailable":  false,
+    "checkedAt":  "2026-12-10T06:59:04.894Z"
 }
