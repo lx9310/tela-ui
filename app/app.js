@@ -405,6 +405,8 @@ function setMode(mode) {
   const sec = $('seconds');
   sec.value = isImage ? '' : (mode === 'refv2v' ? 5 : 3);
   sec.disabled = isImage;
+  const secWrap = sec.closest('.field');
+  if (secWrap) secWrap.classList.toggle('off', isImage);
   // stills have no step-distilling LoRA; the INT4 image base wants the full 20.
   $('steps').value = isImage ? 20 : 8;
   // audio only for video

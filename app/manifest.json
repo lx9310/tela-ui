@@ -1,13 +1,12 @@
 {
-    "version":  "1.2.36",
+    "version":  "1.2.37",
     "released":  "2026-12-10",
     "notes":  [
-                  "生成图像模式现在也能加参考图（按它改写画面），「参考转图」并入生成图像",
-                  "表单改成内部滚动，底部按钮条不再压住参考图与高级选项"
+                  "生成图像模式隐藏无意义的「时长」输入框，画面比例默认 1:1"
               ],
-    "generatedAt":  "2026-12-10 12:39:35",
+    "generatedAt":  "2026-12-10 12:40:43",
     "files":  {
-                  "app.js":  "ad38e871718cdf8eef2a5e2c1608f0d1a89ab0bcad69fa179182ca5386331688",
+                  "app.js":  "f681e50c7d3035a4602f9ee80156db149935b6a9603757186ccfbe137f6f4071",
                   "server.js":  "87463f739a57321d213d96fd28204c2c7bc38a49ca9f11140d9d67a43b197d24",
                   "index.html":  "425231484ac3fe931fa654c203c7409dbe75b67845a4b75105d82578aa17e4ce",
                   "app.css":  "79e492ddff93e47e4b76ec7fecae2f0feff700f93e756308ea02b80fcff726a3"
