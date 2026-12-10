@@ -113,7 +113,7 @@ async function loadState() {
   S.outputs = st.outputs || [];
   S.job = st.job;
   $('badge-version').textContent = 'v' + st.version;
-  $('badge-version').className = 'badge ok';
+  $('badge-version').className = 'st ok';
   const totalOut = S.outputs.reduce((a, b) => a + (b.size || 0), 0);
   $('badge-disk').textContent = '产物 ' + S.outputs.length + ' 个 · ' + fmtBytes(totalOut);
   $('upd-current').textContent = 'v' + st.version;
@@ -1825,7 +1825,7 @@ async function runDoctor() {
     if (gpu[1]) {
       const b = $('badge-gpu');
       b.textContent = gpu[1].trim().replace(/\s+/g, ' ').slice(0, 42);
-      b.className = 'badge ok';
+      b.className = 'st warm';
     }
   } catch (e) {
     $('doctor').textContent = '检测失败：' + e.message;

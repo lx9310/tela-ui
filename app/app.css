@@ -1218,3 +1218,36 @@ body.shell-window .topbar { padding-right: 8px; }
   animation: rm-spin .8s linear infinite;
 }
 @keyframes rm-spin { to { transform: rotate(360deg); } }
+/* ------------------------------------------- topbar: one tidy status line */
+.topbar-actions { margin-left: auto; }
+.topbar .brand .logo { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.topbar .brand-sub { font-size: 12px; color: #8b98ae; letter-spacing: .08em; }
+.topbar .ui-ver {
+  font-size: 11px; font-weight: 600; color: #6b7a94;
+  padding: 2px 8px; border-radius: 999px; background: #eef1f7; border: 1px solid var(--line);
+}
+.topbar .ui-ver:empty { display: none; }
+
+.statusline {
+  display: flex; align-items: center; gap: 12px;
+  margin-left: 6px; padding: 6px 14px;
+  border-radius: 999px; background: #f7f9fc; border: 1px solid var(--line);
+  font-size: 12px; color: #5b6b85; white-space: nowrap; min-width: 0;
+}
+.statusline .st { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.statusline .st::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%;
+  background: #cbd5e1;
+}
+.statusline #badge-version::before { background: #94a3b8; }
+.statusline #badge-gpu::before { background: #7c5cff; }
+.statusline #badge-gpu.warm::before { background: #22c55e; }
+.statusline #badge-disk::before { background: #38bdf8; }
+.statusline .sep { width: 1px; height: 12px; background: #dde3ee; }
+.statusline #badge-disk { color: #6b7a94; }
+@media (max-width: 1280px) { .statusline #badge-disk { display: none; } .statusline .sep:last-of-type { display: none; } }
+/* state colours for the tidied status line */
+.statusline .st.ok::before { background: #22c55e; }
+.statusline .st.warm::before { background: #7c5cff; }
+.statusline .st.warn::before { background: #f59e0b; }
+.statusline .st.dim { color: #94a3b8; }

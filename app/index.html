@@ -19,10 +19,12 @@
     <span class="brand-sub">控制台</span>
     <span class="ui-ver" id="ui-ver"></span>
   </div>
-  <div class="badges" id="hdr-badges">
-    <span class="badge" id="badge-version">v—</span>
-    <span class="badge" id="badge-gpu">GPU —</span>
-    <span class="badge dim" id="badge-disk">—</span>
+  <div class="statusline" id="hdr-badges">
+    <span class="st" id="badge-version" title="引擎版本">v—</span>
+    <i class="sep"></i>
+    <span class="st" id="badge-gpu" title="显卡与占用">GPU —</span>
+    <i class="sep"></i>
+    <span class="st" id="badge-disk" title="输出目录里的产物">—</span>
   </div>
   <div class="topbar-actions">
     <button class="btn upd-pill hidden" id="badge-upd" title="发现新版本，点击查看更新内容"></button>
