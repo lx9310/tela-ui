@@ -483,7 +483,7 @@
         <a class="btn" id="pp-goto-web" href="https://chat.deepseek.com/" target="_blank" rel="noopener">去网页版 →</a>
         <button class="btn" id="pp-paste-back">从剪贴板读回</button>
       </div>
-      <div class="fb-hint" id="pp-copy-note">点「复制给 AI 的指令」，会把一段写好的扩写指令放进剪贴板；粘到任意 AI 网页（DeepSeek / Kimi / ChatGPT 都行）跑一遍，再把答案粘回下面的框。</div>
+      <div class="fb-hint" id="pp-copy-note">点「复制给 AI 的指令」，会把一段英文扩写指令放进剪贴板（英文指令 + 英文提示词效果最好）；粘到任意 AI 网页（DeepSeek / Kimi / ChatGPT 都行）跑一遍，再把答案粘回下面的框。</div>
       <details id="pp-setup">
         <summary>模型接口（可选，Ollama / OpenAI 兼容）</summary>
         <div class="pp-grid">
@@ -496,7 +496,7 @@
       </details>
       <div class="fb-hint" id="pp-note"></div>
       <label class="lbl">最终提示词（把 AI 返回的内容粘到这里，可继续编辑）</label>
-      <textarea id="pp-out" rows="12" spellcheck="false" placeholder="粘贴 AI 返回的六段式内容；没有 AI 的话点「铺骨架」自己写"></textarea>
+      <textarea id="pp-out" rows="12" spellcheck="false" placeholder="Paste the six sections the AI returned (English). No AI? Click 铺骨架 to start from a skeleton."></textarea>
     </div>
     <div class="modal-foot">
       <button class="btn" id="pp-run">铺骨架</button>

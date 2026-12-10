@@ -1476,6 +1476,20 @@ async function fetchEntry(me, name, sha) {
   throw lastErr || new Error(name + ' 下载失败');
 }
 
+// Full local changelog (newest first) so the UI can show every version, not
+// just the two lines from the manifest.
+function readLocalChangelog() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'changelog.json'), 'utf8'));
+    return Object.entries(raw)
+      .filter(([, v]) => v && (Array.isArray(v.notes) ? v.notes.length : v.notes))
+      .map(([ver, v]) => ({
+        version: ver,
+        released: v.released || '',
+        notes: Array.isArray(v.notes) ? v.notes : String(v.notes || '').split('\n').filter(Boolean),
+      }));
+  } catch (e) { return []; }
+}
 function readLocalNotes(version) {
   try {
     const p = path.join(APP_DIR, 'changelog.json');
@@ -1509,9 +1523,13 @@ async function selfUpdate(body) {
       if (local) { notesOut = local.notes; releasedOut = local.released || releasedOut; }
     }
     if (!available || action === 'check') {
+      const history = readLocalChangelog().slice(0, 8);
+      if (available && notesOut.length) {
+        history.unshift({ version: latest, released: releasedOut, notes: notesOut });
+      }
       return {
         ok: true, current, latest, available, files: manifest.files || {}, applied: [],
-        notes: notesOut, released: releasedOut,
+        notes: notesOut, released: releasedOut, history,
       };
     }
     const applied = [];
