@@ -2162,19 +2162,37 @@ function runSplash() {
 }
 
 // ---------------------------------------------------------- recent (fold)
+// The recent rail is a third column: collapsed it costs nothing, expanded it
+// borrows width from the preview. The toggle lives both in the tab bar (so it
+// stays reachable when the rail is hidden) and in the rail header.
 function bindRecentPanel() {
-  const panel = $('recentPanel');
-  const btn = $('btn-toggle-recent');
-  if (!panel || !btn) return;
-  const KEY = 'tela.recent.collapsed';
-  let collapsed = false;
-  try { collapsed = localStorage.getItem(KEY) === '1'; } catch (e) { /* ignore */ }
-  panel.classList.toggle('collapsed', collapsed);
-  btn.onclick = () => {
-    const next = !panel.classList.contains('collapsed');
-    panel.classList.toggle('collapsed', next);
-    try { localStorage.setItem(KEY, next ? '1' : '0'); } catch (e) { /* ignore */ }
+  const grid = document.querySelector('.render-grid');
+  const rail = $('recentPanel');
+  const inRail = $('btn-toggle-recent');
+  const inBar = $('btn-rail-toggle');
+  if (!grid || !rail) return;
+  const KEY = 'tela.recent.rail';
+  const apply = (open) => {
+    grid.classList.toggle('rail-off', !open);
+    rail.classList.toggle('collapsed', !open);
+    if (inBar) {
+      inBar.textContent = open ? '▤' : '▥';
+      inBar.title = open ? '收起最近产物' : '展开最近产物';
+      inBar.classList.toggle('on', open);
+    }
+    if (inRail) inRail.title = open ? '收起最近产物' : '展开最近产物';
   };
+  let open = true;
+  try { open = localStorage.getItem(KEY) !== '0'; } catch (e) { /* ignore */ }
+  apply(open);
+  const flip = () => {
+    open = !open;
+    apply(open);
+    try { localStorage.setItem(KEY, open ? '1' : '0'); } catch (e) { /* ignore */ }
+    if (open) renderRecent();
+  };
+  if (inRail) inRail.onclick = flip;
+  if (inBar) inBar.onclick = flip;
 }
 
 // ------------------------------------------------------------------ boot

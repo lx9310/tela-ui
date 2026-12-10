@@ -40,6 +40,7 @@
   <button class="tab" data-view="env">环境</button>
   <button class="tab" data-view="update">升级</button>
   <div class="env-chip" id="env-chip" role="status" title=""></div>
+      <button class="btn mini icon rail-btn" id="btn-rail-toggle" title="展开最近产物">▤</button>
 </nav>
 
 <main>
@@ -244,14 +245,6 @@
           <div class="zoombadge hidden" id="zoombadge">100%</div>
         </div>
 
-      <div class="panel recent" id="recentPanel">
-        <div class="recent-head">
-          <span>最近产物</span>
-          <button class="btn mini ghost" id="btn-reveal-recent">目录</button>
-          <button class="btn mini icon rec-chevron" id="btn-toggle-recent" title="收起 / 展开">▾</button>
-        </div>
-        <div class="thumbs" id="recent"></div>
-      </div>
         <div class="loghead">
           <span>日志</span>
           <label class="tiny"><input type="checkbox" id="autoscroll" checked> 自动滚动</label>
@@ -259,8 +252,16 @@
         </div>
         <pre class="log" id="log"></pre>
       </div>
-
       </div>
+
+      <aside class="panel recent-rail" id="recentPanel">
+        <div class="recent-head">
+          <span>最近产物</span>
+          <button class="btn mini ghost" id="btn-reveal-recent">目录</button>
+          <button class="btn mini icon rec-chevron" id="btn-toggle-recent" title="收起最近产物">›</button>
+        </div>
+        <div class="thumbs col" id="recent"></div>
+      </aside>
     </div>
   </section>
 

@@ -165,10 +165,13 @@ main { flex: 1; padding: 12px 20px 28px; overflow: auto; }
 
 .render-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: 520px minmax(0, 1fr) 200px;
   gap: 16px;
   align-items: start;
 }
+/* collapsed rail: the preview reclaims the whole third column */
+.render-grid.rail-off { grid-template-columns: 520px minmax(0, 1fr) 0; }
+.render-grid.rail-off .recent-rail { display: none; }
 .form-panel { display: flex; flex-direction: column; gap: 14px; }
 .out-panel { display: flex; flex-direction: column; gap: 10px; min-height: 720px; }
 
@@ -797,6 +800,7 @@ body.splashing .topbar, body.splashing .views, body.splashing .tabs, body.splash
 
 @media (max-width: 1180px) {
   .render-grid { grid-template-columns: minmax(0, 1fr); }
+  .recent-rail { display: none; }
   .env-grid { grid-template-columns: minmax(0, 1fr); }
   .perf-grid { grid-template-columns: minmax(0, 1fr); }
   .perf-hero { flex-direction: column; align-items: flex-start; }
@@ -1090,3 +1094,23 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 #engNote{white-space:normal;line-height:1.45}
 .form-panel .row2{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.3fr)}
 .form-panel .row2 .hint{white-space:normal}
+/* --------------------------------------------------- recent rail (3rd col) */
+.recent-rail {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  align-self: start; position: sticky; top: 78px;
+  max-height: calc(100vh - 120px); padding: 13px 12px 10px;
+}
+.recent-rail .recent-head { margin-bottom: 2px; }
+.recent-rail .recent-head > span:first-child { font-size: 12.5px; }
+.recent-rail .thumbs.col {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  overflow-y: auto; overflow-x: hidden; padding: 2px 2px 4px;
+}
+.recent-rail .thumbs.col::-webkit-scrollbar { width: 6px; height: 0; }
+.recent-rail .thumbs.col .thumb { width: 100%; flex: 0 0 auto; }
+.recent-rail .thumbs.col .thumb img,
+.recent-rail .thumbs.col .thumb video { height: 92px; }
+.recent-rail .thumbs.col .thumb .cap { font-size: 10.5px; }
+.rail-btn { margin-left: 6px; height: 26px; padding: 0 8px; font-size: 12px; }
+.rail-btn.on { color: #4f46e5; background: rgba(124, 92, 255, .12); }
+.rail-btn.on:hover { background: rgba(124, 92, 255, .2); }
