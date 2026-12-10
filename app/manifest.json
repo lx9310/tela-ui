@@ -1,14 +1,15 @@
 {
-    "version":  "1.2.37",
+    "version":  "1.2.38",
     "released":  "2026-12-10",
     "notes":  [
-                  "生成图像模式隐藏无意义的「时长」输入框，画面比例默认 1:1"
+                  "修：收缩最近产物时预览区高度变化，视频被撑大顶出框",
+                  "预览面板高度固定，媒体始终 contain 在框内；缩放状态在尺寸变化时自动复位"
               ],
-    "generatedAt":  "2026-12-10 12:40:43",
+    "generatedAt":  "2026-12-10 13:01:45",
     "files":  {
-                  "app.js":  "f681e50c7d3035a4602f9ee80156db149935b6a9603757186ccfbe137f6f4071",
+                  "app.js":  "4de4ce09dcd17a116ecd81c31b5abc3f5dda5bac56ae20b2fbad15f3b362c7e5",
                   "server.js":  "87463f739a57321d213d96fd28204c2c7bc38a49ca9f11140d9d67a43b197d24",
                   "index.html":  "425231484ac3fe931fa654c203c7409dbe75b67845a4b75105d82578aa17e4ce",
-                  "app.css":  "79e492ddff93e47e4b76ec7fecae2f0feff700f93e756308ea02b80fcff726a3"
+                  "app.css":  "73c711f1b9b9695bd43b22a3336af4809181d36ac2f52c15c944578eef51b332"
               }
 }

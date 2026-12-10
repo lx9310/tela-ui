@@ -1180,6 +1180,18 @@ function attachZoom(stage, media, onPct) {
   stage.addEventListener('pointerup', stop);
   stage.addEventListener('pointercancel', stop);
   stage.addEventListener('dblclick', reset);
+  // The rail toggle / window resize re-lays-out the stage. A transform left over
+  // from a previous zoom would then render the clip larger than its box, so drop
+  // the zoom whenever the stage actually changes size.
+  if (typeof ResizeObserver === 'function') {
+    let bw = stage.clientWidth, bh = stage.clientHeight;
+    new ResizeObserver(() => {
+      const w = stage.clientWidth, h = stage.clientHeight;
+      if (Math.abs(w - bw) < 2 && Math.abs(h - bh) < 2) return;
+      bw = w; bh = h;
+      reset();
+    }).observe(stage);
+  }
   report();
   return { reset, scale: () => scale };
 }

@@ -1132,7 +1132,7 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
   backdrop-filter: blur(6px);
 }
 /* ------------------------------------------- middle column fits the viewport */
-.out-panel { max-height: calc(100vh - 150px); overflow: hidden; }
+.out-panel { height: calc(100vh - 150px); max-height: calc(100vh - 150px); overflow: hidden; }
 .out-panel .stage-wrap {
   flex: 1 1 auto; min-height: 140px;
   display: flex; align-items: center; justify-content: center;
@@ -1147,3 +1147,6 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .form-panel { display: flex; flex-direction: column; max-height: calc(100vh - 150px); overflow: hidden; }
 .form-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; scrollbar-gutter: stable; }
 .form-panel .runbar { flex: 0 0 auto; background: #fff; }
+/* --------------------------------------- preview media never escapes its box */
+.result { box-sizing: border-box; }
+.out-panel .result video { max-height: 100%; max-width: 100%; }
