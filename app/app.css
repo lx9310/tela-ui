@@ -1180,3 +1180,19 @@ body.shell-window .topbar { padding-right: 8px; }
 .pp-actions .btn { height: 34px; }
 #pp-out { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12.5px; line-height: 1.55; }
 .actions .px { align-self: center; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,.55); color: #fff; font-size: 11px; letter-spacing: .02em; }
+/* ------------------------------------------- prompt helper: reference strip */
+.pp-refs { margin: 2px 0 4px; }
+.pp-refs-hint { font-size: 12px; color: #8894ab; padding: 6px 2px; }
+.pp-refs-head { font-size: 12px; color: #64748b; margin-bottom: 6px; }
+.pp-refs-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.pp-ref {
+  display: flex; align-items: center; gap: 8px; max-width: 240px;
+  padding: 6px 10px 6px 6px; border-radius: 10px;
+  background: #f8fafc; border: 1px solid var(--line);
+}
+.pp-ref img { width: 34px; height: 34px; object-fit: cover; border-radius: 7px; display: block; }
+.pp-ref .pp-ref-ico { width: 34px; height: 34px; display: grid; place-items: center; background: #eef2f8; border-radius: 7px; color: #7c8aa5; }
+.pp-ref b { font-size: 12px; color: var(--ink); font-weight: 600; }
+.pp-ref span { font-size: 11px; color: #8894ab; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+/* ------------------------------------------- collapsible log (gives the stage room) */
+.out-panel .log.folded { height: 54px; min-height: 54px; }

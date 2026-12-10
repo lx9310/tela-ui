@@ -1348,6 +1348,7 @@ function openPolish() {
   $('pp-key').value = '';
   $('pp-note').textContent = '';
   if (!$('pp-brief').value.trim()) $('pp-brief').value = $('prompt').value.trim();
+  renderBriefRefs();
   m.classList.remove('hidden');
   $('pp-brief').focus();
 }
@@ -1357,12 +1358,66 @@ function closePolish() { const m = $('pp-modal'); if (m) m.classList.add('hidden
 // The prompt an AI is asked to follow. It has to be self-contained: whoever
 // pastes it into a chat window only sends this text plus their one-liner, so
 // every rule the model must respect lives here.
+// Which reference material the current mode is actually going to use. The
+// brief has to name it, otherwise the AI writes a text-to-video prompt and the
+// uploaded first frame / reference sheet never makes it into the description.
+function refItems() {
+  const label = { first: '首帧', last: '尾帧', refImage: '参考图', refVideo: '参考视频', refAudio: '参考音频', canvas: '画布', mask: '遮罩' };
+  const order = ['first', 'last', 'refImage', 'refVideo', 'refAudio', 'canvas', 'mask'];
+  const rows = (S.refs || []).map((r) => ({ kind: r.kind, label: label[r.kind] || r.kind, name: r.name || '', rel: r.rel || '' }));
+  return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
+function renderBriefRefs() {
+  const box = $('pp-refs');
+  if (!box) return;
+  const rows = refItems();
+  if (!rows.length) {
+    box.innerHTML = '<div class="pp-refs-hint">当前模式没有参考素材：这是纯文字起画面，提示词要自己把场景写完。</div>';
+    return;
+  }
+  const chips = rows.map((r) => {
+    const src = r.rel ? '/api/file?p=' + encodeURIComponent(r.rel) : '';
+    const thumb = r.kind === 'refAudio'
+      ? '<span class="pp-ref-ico">♪</span>'
+      : (src ? '<img src="' + src + '" alt="">' : '<span class="pp-ref-ico">▢</span>');
+    return '<div class="pp-ref" title="' + r.name + '">' + thumb + '<b>' + r.label + '</b><span>' + r.name + '</span></div>';
+  }).join('');
+  box.innerHTML = '<div class="pp-refs-head">会带进提示词的参考素材（把这些图也一起贴给 AI，它才看得见）</div><div class="pp-refs-row">' + chips + '</div>';
+}
+
 function aiBrief() {
   const brief = $('pp-brief').value.trim() || '（在这里写一句你想拍的东西）';
   const secsInput = $('seconds');
   const secs = (S.mode === 'still' ? 0 : (parseInt(secsInput && secsInput.value, 10) || 3));
   const ratio = S.ratio || '16:9';
   const modeName = { t2v: '文生视频', i2v: '图生视频（首帧）', ref2va: '参考图/视频转视频', refv2v: '参考视频转视频', still: '生成图像' }[S.mode] || '文生视频';
+  const refs = refItems();
+  const has = (k) => refs.some((r) => r.kind === k);
+  const nameOf = (k) => (refs.find((r) => r.kind === k) || {}).name || '';
+
+  const modeRules = [];
+  if (S.mode === 't2v') {
+    modeRules.push('这次是纯文生视频，没有任何参考素材：第一帧完全由文字决定，所以 subject_definitions 里必须把主体外观写到能直接画出来。');
+  } else if (S.mode === 'i2v') {
+    modeRules.push('这次是图生视频：首帧图已经给定（' + (nameOf('first') || '用户上传的首帧') + '）。');
+    modeRules.push('不要重新描述这张图的构图与内容，也不要改主体长相与服装；只写从这一帧开始发生的事：动作、表情、镜头运动、光线与空气变化。');
+    if (has('last')) modeRules.push('尾帧也给定（' + nameOf('last') + '）：最后 0.5 秒必须收束到这一帧的构图，动作用「走到/转身/停下」这类可落到像素的写法。');
+  } else if (S.mode === 'ref2va') {
+    modeRules.push('这次是参考图/视频转视频：参考素材（' + (nameOf('refImage') || nameOf('refVideo') || '用户上传的参考') + '）决定人物长相、服饰、场景与色调。');
+    modeRules.push('retention_analysis 要逐条锁住参考主体的外观（脸型、发型、肤色、衣服款式与颜色、体型、配饰），正文里不要重新虚构长相，只写动作、运镜、环境与氛围。');
+  } else if (S.mode === 'refv2v') {
+    modeRules.push('这次是参考视频转视频：参考视频（' + (nameOf('refVideo') || '用户上传的参考视频') + '）提供动作节奏与运镜轨迹。');
+    modeRules.push('保留参考视频的运动结构（步态、转身、镜头推进速度），主体与场景按文字重新描述，不要照抄参考视频里的人。');
+  } else if (S.mode === 'still') {
+    modeRules.push(has('refImage')
+      ? '这次是单张静帧，并给了参考图（' + nameOf('refImage') + '）：按文字改造画面，保留参考图的构图骨架或主体特征，不要整幅重画成别的场景。'
+      : '这次是单张静帧：没有参考素材，构图、主体、光线全部由文字决定。');
+  }
+  if (refs.length) {
+    modeRules.push('用户会把上面这些参考素材一起贴给你；先看图再写，看不清楚就以文件名和文字为准，不要凭空编造主体长相。');
+  }
+
   return [
     '你是 MiniMax-H3（海螺 3）视频生成模型的提示词工程师。把下面这一句构想，扩写成可直接喂给模型的一段提示词。',
     '',
@@ -1383,20 +1438,25 @@ function aiBrief() {
     'non_diegetic_music:',
     '需要配乐就写风格 + BPM + 情绪；不需要写 none。',
     '',
+    '本次的输入方式（必须遵守）：',
+    ...modeRules.map((r, i) => (i + 1) + '. ' + r),
+    '',
     '写作规则：',
     '1. 有台词或演唱时，必须写成 <d>[语言] 台词原文 </d>（例：<d>[Chinese] 快跑！</d>），并在 subject_definitions 里标明说话者编号。',
-    '2. 第一帧就是首帧构图，不要写「镜头从黑场淡入」这类前奏；每句描述都要能直接转成画面像素。',
+    '2. 第一帧就是起始构图，不要写「镜头从黑场淡入」这类前奏；每句描述都要能直接转成画面像素。',
     '3. 写实风格：平光或阴天日光、深景深、手机前置镜头质感；禁止黄金时刻暖光、禁止浅景深虚化、禁止添加雀斑一类伪造细节。',
     '4. 不要抽象形容词（「氛围感拉满」「电影级质感」），改写成具体可见的元素：光源位置、材质、颜色、景别、镜头运动。',
     '5. 全程陈述句，不要出现「可能」「建议」「可以考虑」。',
     '',
     '这次要生成：' + modeName + '，画面比例 ' + ratio + (secs ? '，时长约 ' + secs + ' 秒（24fps）' : '，单张静帧') + '。',
+    refs.length
+      ? '参考素材：' + refs.map((r) => r.label + ' ' + r.name).join('；') + '。'
+      : '参考素材：无。',
     '我的构想：' + brief,
     '',
     '直接输出六段内容。'
   ].join('\n');
 }
-
 async function copyText(text, okMsg) {
   try {
     await navigator.clipboard.writeText(text);
@@ -1864,6 +1924,18 @@ function wire() {
   $('btn-cancel').onclick = cancelJob;
   $('btn-dice').onclick = () => { $('seed').value = Math.floor(Math.random() * 2147483647); updateCmdPreview(); };
   $('btn-clear-log').onclick = () => clearLog('log');
+$('btn-fold-log').onclick = () => {
+  const folded = !$('log').classList.contains('folded');
+  $('log').classList.toggle('folded', folded);
+  $('btn-fold-log').textContent = folded ? '展开' : '收起';
+  try { localStorage.setItem('tela.log.folded', folded ? '1' : '0'); } catch (e) { /* ignore */ }
+};
+try {
+  if (localStorage.getItem('tela.log.folded') === '1') {
+    $('log').classList.add('folded');
+    $('btn-fold-log').textContent = '展开';
+  }
+} catch (e) { /* ignore */ }
   $('autoscroll').onchange = () => {
     if ($('autoscroll').checked) $('log').scrollTop = $('log').scrollHeight;
   };

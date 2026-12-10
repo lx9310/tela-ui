@@ -259,6 +259,7 @@
 
         <div class="loghead">
           <span>日志</span>
+          <button class="btn mini ghost" id="btn-fold-log" title="收起/展开日志，把空间让给预览">收起</button>
           <label class="tiny"><input type="checkbox" id="autoscroll" checked> 自动滚动</label>
           <button class="btn mini ghost" id="btn-clear-log">清空</button>
         </div>
@@ -476,6 +477,7 @@
     <div class="modal-body">
       <label class="lbl">一句话描述你想拍的东西</label>
       <textarea id="pp-brief" rows="3" placeholder="例：一个女孩在雨后的东京街头走着，霓虹倒映在积水里"></textarea>
+      <div class="pp-refs" id="pp-refs"></div>
       <div class="pp-actions">
         <button class="btn primary" id="pp-copy-ai">复制给 AI 的指令</button>
         <a class="btn" id="pp-goto-web" href="https://chat.deepseek.com/" target="_blank" rel="noopener">去网页版 →</a>
