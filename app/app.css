@@ -325,7 +325,7 @@ input::placeholder, textarea::placeholder { color: #9aa4b2; }
 .jobhead { display: flex; align-items: center; gap: 10px; }
 .stage { font-size: 19px; font-weight: 650; letter-spacing: .2px; }
 .elapsed { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12.5px; }
-.jobchips { display: flex; gap: 6px; }
+.jobchips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
 .jobchip {
   font-size: 11.5px;
   padding: 3px 9px;
@@ -353,8 +353,8 @@ input::placeholder, textarea::placeholder { color: #9aa4b2; }
   animation: flow 3.2s linear infinite;
 }
 @keyframes flow { from { background-position: 0 0; } to { background-position: 220% 0; } }
-.jobmeta { display: flex; flex-wrap: wrap; gap: 6px; }
-.jobmeta .m {
+.jobmeta { display: flex; flex-wrap: wrap; gap: 6px; height: 46px; overflow: hidden; align-content: flex-start; }
+.jobmeta .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 100%;
   font-size: 11.5px;
   color: var(--dim);
   background: rgba(15, 23, 42, .04);
@@ -1149,4 +1149,4 @@ body.dragging-file .panel { transition: box-shadow .2s ease; }
 .form-panel .runbar { flex: 0 0 auto; background: #fff; }
 /* --------------------------------------- preview media never escapes its box */
 .result { box-sizing: border-box; }
-.out-panel .result video { max-height: 100%; max-width: 100%; }
+.out-panel .result video { max-height: 100%; max-width: 100%; }.jobchips .m { flex: 0 0 auto; white-space: nowrap; overflow: visible; text-overflow: clip; }
