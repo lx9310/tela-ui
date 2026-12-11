@@ -1858,6 +1858,7 @@ function sanitizeName(name) {
 }
 
 function buildRenderArgs(f) {
+  const warnings = [];
   const args = ['render'];
   const mode = f.mode || 't2v';
   const ckpt = f.checkpoint;
@@ -1875,7 +1876,7 @@ function buildRenderArgs(f) {
   args.push('--prompt', promptArg(prompt, 'pos'));
   if (f.negative && Number(f.cfg) > 1) args.push('--prompt-neg', promptArg(f.negative, 'neg'));
 
-  if (f.width && f.height) {
+  if (f.width && f.height && Number(f.width) > 0 && Number(f.height) > 0) {
     const w = snap32(f.width);
     const h = snap32(f.height);
     // Stills ignore --width/--height (the image path stays on its 360x484 draft);
@@ -1884,6 +1885,18 @@ function buildRenderArgs(f) {
     else args.push('--width', String(w), '--height', String(h));
   } else if (f.size) {
     args.push('--size', f.size);
+  } else if (isImage) {
+    // Never let a still fall through to the engine's 360x480 draft: if the client
+    // did not send a size (custom box left empty, stale app.js), pick one from the
+    // tier it asked for, defaulting to 2 MP at the requested ratio.
+    const [rw, rh] = /^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/.test(String(f.ratio || ''))
+      ? String(f.ratio).split(':').map(Number)
+      : [16, 9];
+    const mp = Number(f.tier) > 0 ? Number(f.tier) : 2;
+    const w = snap32(Math.sqrt(mp * 1e6 * (rw / rh)));
+    const h = snap32(w * (rh / rw));
+    args.push('--size', w + 'x' + h);
+    warnings.push('静帧没收到尺寸，已按 ' + mp + ' MP ' + rw + ':' + rh + ' 兜底为 ' + w + 'x' + h);
   }
 
   let frames;
@@ -1964,7 +1977,7 @@ function buildRenderArgs(f) {
     ? 'tela-' + stamp + '-s' + seedTag + '-' + crypto.createHash('sha1').update(wanted, 'utf8').digest('hex').slice(0, 6) + ext
     : wanted;
   args.push('-o', path.join(OUTPUTS, ascii));
-  return { args, outName: wanted, tempName: ascii };
+  return { args, outName: wanted, tempName: ascii, warnings };
 }
 
 // ---------------------------------------------------------------- http
@@ -2181,6 +2194,10 @@ const server = http.createServer(async (req, res) => {
       try { built = buildRenderArgs(body); }
       catch (e) { return json(res, 400, { error: String(e.message || e) }); }
       startJob('render', built.outName, TELA, built.args, { outputName: built.outName, tempName: built.tempName });
+      for (const w of (built.warnings || [])) {
+        job.log.push('!' + w);
+        try { fs.appendFileSync(job.logPath, '!' + w + '\n'); } catch (_) {}
+      }
       return json(res, 200, { job: snapJob() });
     }
 

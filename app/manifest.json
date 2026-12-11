@@ -1,14 +1,14 @@
 {
-    "version":  "1.4.6",
+    "version":  "1.4.7",
     "released":  "2026-12-11",
     "notes":  [
-                  "反馈提交失败时显示底层原因（ECONNRESET / ENOTFOUND 之类），不再只有一句 fetch failed",
-                  "反馈通道的网断/代理问题给出具体处理建议"
+                  "静帧尺寸兜底：客户端没带尺寸时按所选档位/比例补 --size，不会再掉回 360x480 草稿",
+                  "兜底发生时日志里会写一行提示，方便确认是哪个环节丢了尺寸"
               ],
-    "generatedAt":  "2026-12-11 22:10:34",
+    "generatedAt":  "2026-12-11 22:25:00",
     "files":  {
                   "app.js":  "e0502f3a1333967c02eb9fb354ed9e9ac7aa8c046f3788cb1c2e731e9814aaa3",
-                  "server.js":  "a7b0bea614bf6a9b1bb619cd91cc524e33457ac930354bf20efe795b811e6995",
+                  "server.js":  "070f21017f36e8ea9925250aebe8ecf7de0f1bfe8c10760ff715c58d90643e49",
                   "index.html":  "9880597549433893dcfff65e496f9d8f64073577c7fea21c46d9bf7b589baf5b",
                   "app.css":  "f9b2914d0db9386d6c842f25dff3e86737960f9f4e2377a28cf4b141ee8057cb"
               }
