@@ -1613,6 +1613,15 @@ async function selfUpdate(body) {
     me.latest = latest;
     me.updateAvailable = available;
     me.checkedAt = new Date().toISOString();
+    const shNow = shellState();
+    let shellFresh = false;
+    if (shNow.available) {
+      try {
+        const sm = await shellManifest(me);
+        shellFresh = cmpVersion(String(sm.manifest.version || ''), shNow.version) > 0;
+      } catch (_) {}
+    }
+    const anyUpdate = available || shellFresh;
     fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
     let notesOut = manifest.notes || [];
     let releasedOut = manifest.released || '';
@@ -1631,6 +1640,31 @@ async function selfUpdate(body) {
       };
     }
     const applied = [];
+    // Shell first: it is the smaller half, and the app files are swapped last so
+    // a half-finished run never leaves the window pointing at stale scripts.
+    let shellDone = [];
+    try {
+      const sh = shellState();
+      if (sh.available) {
+        const sm = await shellManifest(me);
+        const shLatest = String(sm.manifest.version || '');
+        if (cmpVersion(shLatest, sh.version) > 0) {
+          for (const f of sm.manifest.files || []) {
+            const rel = String(f.path || '');
+            if (!rel || rel.includes('..')) continue;
+            const buf = await fetchEntry(me, rel.replace(/\\\\/g, '/'), f.sha256, 'shell');
+            const dest = path.join(SHELL_DIR, rel);
+            fs.writeFileSync(dest + '.new', buf);
+            shellDone.push({ rel, dest, bytes: buf.length });
+          }
+          for (const f of shellDone) {
+            fs.rmSync(f.dest, { force: true });
+            fs.renameSync(f.dest + '.new', f.dest);
+          }
+          fs.writeFileSync(path.join(SHELL_DIR, 'version.json'), JSON.stringify({ version: latest }), 'utf8');
+        }
+      }
+    } catch (e) { me.shellError = String((e && e.message) || e); }
     for (const [name, sha] of Object.entries(manifest.files || {})) {
       if (!/^[\w.-]+$/.test(name)) continue;
       const dest = path.join(APP_DIR, name);
@@ -1646,7 +1680,8 @@ async function selfUpdate(body) {
     me.updateAvailable = false;
     fs.writeFileSync(SELF_FILE, JSON.stringify(me, null, 2), 'utf8');
     setTimeout(() => { try { process.exit(42); } catch (_) {} }, 400);
-    return { ok: true, current, latest, available: true, applied, restarting: true, notes: manifest.notes || [], released: manifest.released || '' };
+    return { ok: true, current, latest, available: true, applied, shellApplied: shellDone.length, restarting: true,
+             notes: manifest.notes || [], released: manifest.released || '' };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }

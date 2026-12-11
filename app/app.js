@@ -258,53 +258,21 @@ function applySelfUpdate(su) {
   }
 }
 
-// Shell (Tela.exe) update row. Zip users must never need to re-download the
-// whole bundle for a window-control tweak, so the shell patches its own
-// main.js/preload.js/package.json and then relaunches itself.
+// The UI and the Electron shell ship as one bundle, so the update page only
+// talks about "界面"; the shell files under resources\app are patched in the same
+// run and the window comes back from a fresh process.
 function renderShell(sh) {
-  const el = $('shell-version');
-  const note = $('shell-note');
-  const row = $('shell-row');
-  if (!el || !note || !row) return;
   S.shell = sh || {};
-  if (!sh || !sh.available) {
-    row.classList.add('hidden');
-    return;
-  }
-  row.classList.remove('hidden');
-  el.textContent = '外壳 v' + (sh.version || '—');
-  if (sh.error) { note.className = 'hint warn'; note.textContent = sh.error; return; }
-  if (sh.updateAvailable) {
-    note.className = 'hint ok';
-    note.textContent = '外壳有新版本 v' + sh.latest + '，点「更新外壳」后会自动重启。';
-  } else {
-    note.className = 'hint';
-    note.textContent = '外壳已是最新（' + (sh.version || '—') + '）';
-  }
+  const uv = $('ui-ver');
+  if (uv && S.self && S.self.version) uv.textContent = 'UI ' + S.self.version;
 }
 
 async function shellAction(action) {
-  clearLog('upd-log');
-  appendLog('upd-log', '$ ' + (action === 'check' ? '检查外壳更新' : '更新外壳') + ' …');
-  try {
-    const r = await api('/api/shell-update', { method: 'POST', body: JSON.stringify({ action }) });
-    if (r.error) { appendLog('upd-log', '× ' + r.error); toast(r.error, true); return; }
-    if (action === 'check') {
-      appendLog('upd-log', (r.available ? '有新版本 v' + r.latest + '（当前 v' + (r.current || '?') + '）' : '已是最新 v' + (r.current || r.latest)));
-      renderShell(Object.assign({}, S.shell, { updateAvailable: r.available, latest: r.latest, version: r.current || S.shell.version }));
-      toast(r.available ? '外壳有新版本 v' + r.latest : '外壳已是最新');
-      return;
-    }
-    appendLog('upd-log', '已更新 ' + (r.written || []).length + ' 个文件 → v' + r.latest);
-    renderShell(Object.assign({}, S.shell, { updateAvailable: false, latest: r.latest, version: r.latest }));
-    const btn = $('btn-shell-restart');
-    if (btn) btn.classList.remove('hidden');
-    toast('外壳已更新，点「重启界面」生效');
-  } catch (e) {
-    appendLog('upd-log', '× ' + e.message);
-    toast(e.message, true);
-  }
+  // Kept as a thin alias so old shortcuts keep working; the merged channel lives
+  // in selfUpdate() and updates resources\app together with app\.
+  return selfUpdate(action);
 }
+
 function fillModels(m) {
   // checkpoint select, grouped
   const sel = $('checkpoint');
@@ -2027,15 +1995,7 @@ try {
     if (!confirm('升级会下载新版本并切换 runtime\\current，模型与产物不受影响。继续？')) return;
     startUpdate('run');
   };
-  // self update (this UI's own source)
-  if ($('btn-shell-check')) $('btn-shell-check').onclick = () => shellAction('check');
-  if ($('btn-shell-update')) $('btn-shell-update').onclick = () => shellAction('apply');
-  if ($('btn-shell-restart')) {
-    $('btn-shell-restart').onclick = () => {
-      if (window.telaShell && window.telaShell.relaunch) window.telaShell.relaunch();
-      else toast('浏览器里没有外壳可重启', true);
-    };
-  }
+  // self update (this UI's own source, bundled with the Electron shell)
   $('btn-self-check').onclick = () => pollUiUpdate(false);
   $('btn-self-update').onclick = () => selfUpdate('apply');
   $('btn-feedback').onclick = openFeedback;
@@ -2115,7 +2075,7 @@ async function selfUpdate(action) {
   const note = $('self-note');
   try {
     if (action === 'apply') {
-      if (!confirm('将下载并覆盖 app\\ 下的前端源码，完成后界面自动重启。继续？')) return;
+      if (!confirm('将下载并覆盖界面与外壳（app\\ 与 resources\\app），完成后界面自动重启。继续？')) return;
     }
     if (note) { note.className = 'hint'; note.textContent = '正在检查…'; }
     const r = await api('/api/self-update', { method: 'POST', body: { action } });
@@ -2131,10 +2091,15 @@ async function selfUpdate(action) {
       renderChangelog(r);
       toast(r.available ? '发现新版本 v' + r.latest : '已是最新');
     } else {
-      toast('已更新到 v' + r.latest + '，界面正在重启…');
+      toast('已更新到 v' + r.latest + (r.shellApplied ? '（含外壳 ' + r.shellApplied + ' 个文件）' : '') + '，界面正在重启…');
       saveDraft(true);
       showRestartMask();
-      waitForServer().then(() => location.reload());
+      if (window.telaShell && window.telaShell.relaunch) {
+        // the shell owns the window: ask it to come back with the new files
+        setTimeout(() => { try { window.telaShell.relaunch(); } catch (_) {} }, 1200);
+      } else {
+        waitForServer().then(() => location.reload());
+      }
     }
   } catch (e) { toast(e.message, true); }
 }

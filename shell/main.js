@@ -89,12 +89,12 @@ function startServer() {
     trace('server exit ' + code);
     if (quitting) return;
     if (code === 42) {
-      trace('ui updated; restarting server');
-      child = startServer();
-      waitReady('http://127.0.0.1:' + port + '/', 120).then((ok) => {
-        trace('restart ready=' + ok);
-        if (ok && win && !win.isDestroyed()) win.loadURL('http://127.0.0.1:' + port + '/');
-      });
+      // The UI and the shell ship as one unit now: the server has just replaced
+      // resources\app\*.js, so the window has to come back from a fresh process.
+      trace('ui+shell updated; relaunching');
+      quitting = true;
+      app.relaunch();
+      app.exit(0);
       return;
     }
     quitting = true;

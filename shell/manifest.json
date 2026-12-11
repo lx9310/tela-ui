@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.0",
+    "version":  "1.4.0",
     "files":  [
                   {
                       "path":  "main.js",
-                      "size":  7038,
-                      "sha256":  "e2cd1af9bd38a34231e27606c55ade73720a0f115aa22db13edc4ca7d8d52b60"
+                      "size":  7026,
+                      "sha256":  "63e16ea4392464c2d752337ec491316af61a8659d4c77636338715e79aca6a4c"
                   },
                   {
                       "path":  "preload.js",
