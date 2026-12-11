@@ -1097,7 +1097,18 @@ function applyJob(job, quiet) {
   }
   $('job-meta').innerHTML = meta.map((x) => '<span class="m">' + esc(x) + '</span>').join('');
   if (!quiet && !running) {
-    if (job.status === 'done') toast('完成 · ' + fmtTime(job.endedAt - job.startedAt));
+    if (job.kind === 'update' && job.meta && job.meta.action === 'check' && job.status === 'done') {
+      if (job.meta.updateAvailable) {
+        toast('发现新版本 v' + (job.meta.latest || job.meta.version || '?') + '，点「立即升级」');
+        const up = $('btn-do-update');
+        if (up) { up.classList.add('pulse'); setTimeout(() => up.classList.remove('pulse'), 6000); }
+      } else {
+        toast('已是最新版本');
+      }
+    } else if (job.status === 'done' && job.kind === 'update') {
+      toast('引擎已升级，正在重新读取版本');
+      setTimeout(() => loadState().catch(() => {}), 1200);
+    } else if (job.status === 'done') toast('完成 · ' + fmtTime(job.endedAt - job.startedAt));
     else if (job.status === 'cancelled') toast('已停止');
     else toast('失败：' + (job.meta.error || '退出码 ' + job.exitCode), true);
   }

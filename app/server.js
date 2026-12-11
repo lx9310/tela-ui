@@ -868,6 +868,15 @@ function onLine(line) {
   broadcast({ t: 'log', id: job.id, line: text });
 }
 
+// deploy\update.ps1 prints "available   v0.5.19  (cu134)" when a newer engine is
+// published; scrape it back out so the UI can name the version it found.
+function updLatestFromLog(log) {
+  for (const raw of (log || []).slice().reverse()) {
+    const m = /available\s+v?(\d+(?:\.\d+)+)/i.exec(String(raw).replace(/\u001b\[[0-9;]*m/g, ''));
+    if (m) return m[1];
+  }
+  return '';
+}
 function startJob(kind, label, exe, args, meta) {
   if (job && job.status === 'running') throw new Error('already running');
   const id = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
@@ -937,6 +946,17 @@ function startJob(kind, label, exe, args, meta) {
     clearInterval(ticker);
     job.exitCode = code;
     job.status = code === 0 ? 'done' : 'failed';
+    // deploy\update.ps1 -Check follows the diff(1) convention: 0 = up to date,
+    // 2 = update available, 1 = error. Treating 2 as a failure hid the very
+    // answer the user asked for, so map it onto "done + available".
+    if (job.kind === 'update' && job.meta && job.meta.action === 'check' && code === 2) {
+      job.status = 'done';
+      job.meta.updateAvailable = true;
+      const latest = (job.meta.latest = updLatestFromLog(job.log));
+      if (latest) job.meta.version = latest;
+    } else if (job.kind === 'update' && job.meta && job.meta.action === 'check' && code === 0) {
+      job.meta.updateAvailable = false;
+    }
     job.endedAt = Date.now();
     if (job.kind === 'render' && code === 0 && job.meta.stages && job.meta.stages.sample_ms && steps > 0) {
       const per = job.meta.stages.sample_ms / steps;
