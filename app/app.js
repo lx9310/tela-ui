@@ -121,6 +121,7 @@ async function loadState() {
   applyEnv(st.env || {});
   applyModes(S.modes);
   if (st.selfUpdate) applySelfUpdate(st.selfUpdate);
+  renderShell(st.shell);
   fillModels(st.models);
   renderVersions(st.versions || []);
   renderGallery();
@@ -240,7 +241,6 @@ function applySelfUpdate(su) {
   const src = document.getElementById('self-source');
   if (src) src.textContent = su && su.configured ? '更新源 · ' + (su.repo || '') + '@' + (su.branch || 'main') : '更新源未配置';
   S.self = su;
-  renderShell(st.shell);
   const el = $('self-version');
   const note = $('self-note');
   if (el) el.textContent = '界面 v' + (su.version || '0.0.0');
@@ -2669,12 +2669,19 @@ function reloadKeepingDraft() {
   setMode('t2v');
   RESTORE_LOCK = true;
   restoreDraft();
-  try { await loadState(); }
-  catch (e) {
-    // The server restarts itself after a UI update; keep the form usable and
-    // keep retrying instead of leaving a dead page behind.
-    toast('后端还没就绪，正在重连…', true);
-    waitForServer().then(() => reloadKeepingDraft());
+  let booted = false;
+  for (let attempt = 0; attempt < 3 && !booted; attempt++) {
+    try { await loadState(); booted = true; }
+    catch (e) {
+      if (attempt === 2) {
+        // The server restarts itself after a UI update; keep the form usable and
+        // keep retrying instead of leaving a dead page behind.
+        toast('后端还没就绪，正在重连…', true);
+        waitForServer().then(() => reloadKeepingDraft());
+      } else {
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    }
   }
   applyDraftAfterState();
   setTimeout(() => { RESTORE_LOCK = false; }, 1500);
