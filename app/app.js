@@ -1386,7 +1386,9 @@ function showResult(file) {
   if (S.shownName === file.name && box.querySelector('video,audio,img')) return;
   S.shownName = file.name;
   killMedia(null);
-  const url = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
+  // The pane, the 原始像素 zoom and the download link all point at the real file:
+  // serving the 360px thumb here made a 4 MP still look (and download) like a thumbnail.
+  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
   const kind = file.kind || (/\.(png|jpe?g|webp)$/i.test(file.name) ? 'image' : /\.(wav|mp3)$/i.test(file.name) ? 'audio' : 'video');
   let media = '';
   if (kind === 'image') media = '<img class="zoomable" src="' + url + '" alt="">';
@@ -1421,7 +1423,10 @@ function showResult(file) {
       const chip = $('px-size');
       const one = $('btn-1to1');
       const showPx = () => {
-        if (chip) chip.textContent = mediaEl.naturalWidth + '×' + mediaEl.naturalHeight;
+        const w = mediaEl.naturalWidth, h = mediaEl.naturalHeight;
+        if (!chip || !w || !h) return;
+        chip.textContent = w + '×' + h + ' · ' + (w * h / 1e6).toFixed(2) + ' MP';
+        chip.title = '原图分辨率；预览区按窗口缩放，点「原始像素」看 1:1';
       };
       if (mediaEl.complete) showPx(); else mediaEl.addEventListener('load', showPx, { once: true });
       if (one) {
@@ -1734,7 +1739,7 @@ function showLightbox() {
   if (!file) return;
   LB.file = file;
   const body = $('lb-body');
-  const url = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
+  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
   stopMedia(result);
   stopMedia(body);
   body.innerHTML = '';
