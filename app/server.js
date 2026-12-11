@@ -1629,13 +1629,14 @@ async function selfUpdate(body) {
       const local = readLocalNotes(current);
       if (local) { notesOut = local.notes; releasedOut = local.released || releasedOut; }
     }
-    if (!available || action === 'check') {
+    if (!anyUpdate || action === 'check') {
       const history = readLocalChangelog().slice(0, 8);
-      if (available && notesOut.length) {
+      if (anyUpdate && notesOut.length) {
         history.unshift({ version: latest, released: releasedOut, notes: notesOut });
       }
       return {
-        ok: true, current, latest, available, files: manifest.files || {}, applied: [],
+        ok: true, current, latest, available: anyUpdate, ui: available, shell: shellFresh,
+        shellVersion: shNow.version, files: manifest.files || {}, applied: [],
         notes: notesOut, released: releasedOut, history,
       };
     }

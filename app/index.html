@@ -8,10 +8,12 @@
 </head>
 <body>
 <div class="splash" id="splash">
-  <video class="splash-video" id="splashVideo" src="/splash_01.mp4" muted playsinline preload="auto"></video>
-  <div class="splash-grain"></div>
-  <div class="splash-bar"><i id="splashProgress"></i></div>
-  <button class="splash-skip" id="splashSkip">跳过 <span>Skip</span> <b>›</b></button>
+  <div class="boot">
+    <div class="boot-rings"><i></i><i></i><i></i><i></i></div>
+    <div class="boot-word">tela</div>
+    <div class="boot-sub">控制台</div>
+    <div class="boot-bar"><i id="bootProgress"></i></div>
+  </div>
 </div>
 <header class="topbar">
   <div class="brand">
@@ -28,6 +30,7 @@
   </div>
   <div class="topbar-actions">
     <button class="btn upd-pill hidden" id="badge-upd" title="发现新版本，点击查看更新内容"></button>
+    <button class="btn ghost icon theme-btn" id="btn-theme" title="切换深色 / 浅色">☾</button>
     <button class="btn ghost" id="btn-refresh" title="重新读取状态">刷新</button>
     <button class="btn ghost" id="btn-feedback" title="提交问题或建议">反馈</button>
     <button class="btn ghost" id="btn-reveal-outputs">打开输出目录</button>
@@ -64,20 +67,20 @@
         <div class="form-scroll">
         <div class="field">
           <label>模式</label>
-          <div class="segmented" id="modes">
+          <div class="segmented centered" id="modes">
             <button data-mode="t2v" class="on">文生视频</button>
             <button data-mode="i2v">图生视频</button>
             <button data-mode="ref2va">参考图</button>
             <button data-mode="refv2v">参考视频</button>
             <button data-mode="still">生成图像</button>
-              </div>
+          </div>
           <div class="hint hidden" id="mode-note"></div>
         </div>
 
         <div class="field">
-          <div class="lblrow"><label>加速方案 <span class="hint" id="engHint">权重、采样器、步数、日程都配好了，只加你要的风格 LoRA 就行</span></label></div>
+          <label>加速方案</label>
           <div class="chips engines" id="engines"></div>
-          <div class="hint hidden" id="engNote"></div>
+          <div class="hint warnline hidden" id="engNote"></div>
         </div>
 
         <div class="hidden">
@@ -130,30 +133,11 @@
           </div>
         </div>
 
-        <div class="grid4">
-          <div class="field">
-            <label>采样器</label>
-            <select id="sampler">
-              <option value="euler">euler</option>
-              <option value="lcm">lcm</option>
-              <option value="piflow">piflow</option>
-              <option value="res_multistep">res_multistep</option>
-              <option value="er_sde">er_sde</option>
-              <option value="euler_ancestral">euler_ancestral</option>
-              <option value="dpmpp_2m">dpmpp_2m</option>
-              <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
-              <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
-            </select>
-            <div class="hint" id="samplerHint"></div>
-          </div>
+        <div class="grid2">
           <div class="field" id="row-cfg">
             <label>CFG</label>
             <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
             <div class="hint" id="cfgHint"></div>
-          </div>
-          <div class="field">
-            <label>Shift</label>
-            <input id="shift" type="text" placeholder="12/3">
           </div>
           <div class="field" id="row-audio">
             <label>音频</label>
@@ -191,14 +175,29 @@
             <option value="mask">遮罩</option>
           </select>
           <input type="file" id="fileInput" class="hidden" multiple>
-          <details class="pathrow">
-            <summary>用本机路径添加</summary>
-            <input id="pathInput" type="text" placeholder="粘贴绝对路径后回车" style="width:100%;margin-top:8px">
-          </details>
         </div>
 
         <details class="adv">
           <summary>高级选项</summary>
+          <div class="grid2">
+            <div class="field"><label>采样器</label>
+              <select id="sampler">
+                <option value="euler">euler</option>
+                <option value="lcm">lcm</option>
+                <option value="piflow">piflow</option>
+                <option value="res_multistep">res_multistep</option>
+                <option value="er_sde">er_sde</option>
+                <option value="euler_ancestral">euler_ancestral</option>
+                <option value="dpmpp_2m">dpmpp_2m</option>
+                <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+                <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
+              </select>
+              <div class="hint" id="samplerHint"></div>
+            </div>
+            <div class="field"><label>Shift</label>
+              <input id="shift" type="text" placeholder="12/3">
+            </div>
+          </div>
           <label class="chk"><input type="checkbox" id="audioNorm" checked> 音频标准化到 -16 LUFS（引擎原样输出常有爆音，建议开）</label>
           <div class="grid4">
             <div class="field"><label>显存预算</label>
@@ -238,10 +237,6 @@
           <button class="btn danger" id="btn-cancel" disabled>停止</button>
           <span class="hint" id="run-hint"></span>
         </div>
-        <details class="adv">
-          <summary>即将执行的命令</summary>
-          <pre class="cmd" id="cmdPreview">—</pre>
-        </details>
       </div>
 
       <div class="right-col">
@@ -261,11 +256,11 @@
 
         <div class="loghead">
           <span>日志</span>
-          <button class="btn mini ghost" id="btn-fold-log" title="收起/展开日志，把空间让给预览">收起</button>
+          <button class="btn mini ghost" id="btn-fold-log" title="收起/展开日志，把空间让给预览">展开</button>
           <label class="tiny"><input type="checkbox" id="autoscroll" checked> 自动滚动</label>
           <button class="btn mini ghost" id="btn-clear-log">清空</button>
         </div>
-        <pre class="log" id="log"></pre>
+        <pre class="log folded" id="log"></pre>
       </div>
       </div>
 

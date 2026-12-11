@@ -563,11 +563,8 @@ function renderEngines() {
     if (cur && miss.length) {
       noteEl.className = 'hint warnline';
       noteEl.textContent = '缺少文件：' + miss.join('、');
-    } else if (cur) {
-      noteEl.className = 'hint';
-      noteEl.textContent = cur.note;
     } else {
-      noteEl.className = 'hint hidden';
+      noteEl.className = 'hint warnline hidden';
       noteEl.textContent = '';
     }
   }
@@ -1052,15 +1049,9 @@ function formPayload() {
 
 let previewTimer = null;
 function updateCmdPreview() {
+  // the command preview block is gone from the UI; keep the hook so existing
+  // call sites stay valid and cheap.
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(async () => {
-    try {
-      const r = await api('/api/preview-args', { method: 'POST', body: JSON.stringify(formPayload()) });
-      $('cmdPreview').textContent = 'tela ' + r.args.map(quote).join(' ');
-    } catch (e) {
-      $('cmdPreview').textContent = '（无法生成命令预览：' + e.message + '）';
-    }
-  }, 260);
 }
 function quote(a) {
   return /[\s"]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a;
@@ -1896,20 +1887,11 @@ function wire() {
     const e = currentEngine();
     toast(e ? '已切到「' + e.label + '」' : '当前模式没有 8 步方案');
   };
-  // refs
+  // refs: slots own the pickers now (click a slot, drag onto a slot)
   $('fileInput').onchange = async (ev) => {
     const kind = (pickDef && pickDef.kind) || $('refKind').value;
     await uploadFiles(ev.target.files, kind);
     ev.target.value = '';
-  };
-  $('pathInput').onkeydown = (ev) => {
-    if (ev.key !== 'Enter') return;
-    const p = $('pathInput').value.trim();
-    if (!p) return;
-    const defs = slotDefs();
-    const empty = defs.find((d) => !S.refs.some((r) => r.kind === d.kind)) || defs[0];
-    addRef(empty ? empty.kind : 'ref', p, '');
-    $('pathInput').value = '';
   };
 
   // ---------------------------------------------------- drag & drop anywhere
@@ -1965,12 +1947,14 @@ $('btn-fold-log').onclick = () => {
   $('log').classList.toggle('folded', folded);
   $('btn-fold-log').textContent = folded ? '展开' : '收起';
   try { localStorage.setItem('tela.log.folded', folded ? '1' : '0'); } catch (e) { /* ignore */ }
+  if (!folded) $('log').scrollTop = $('log').scrollHeight;
 };
 try {
-  if (localStorage.getItem('tela.log.folded') === '1') {
-    $('log').classList.add('folded');
-    $('btn-fold-log').textContent = '展开';
-  }
+  // folded unless the user explicitly opened it last time
+  const stored = localStorage.getItem('tela.log.folded');
+  const folded = stored === null ? true : stored === '1';
+  $('log').classList.toggle('folded', folded);
+  $('btn-fold-log').textContent = folded ? '展开' : '收起';
 } catch (e) { /* ignore */ }
   $('autoscroll').onchange = () => {
     if ($('autoscroll').checked) $('log').scrollTop = $('log').scrollHeight;
@@ -2364,54 +2348,75 @@ function openGithubIssue() {
   closeFeedback();
 }
 
-// Full-screen intro video; the UI is already loaded behind it, so skipping or
-// finishing both land on a ready console with no extra wait.
+// Programmatic intro: concentric rings spin up, the wordmark fades in and a
+// progress hairline sweeps across. No asset, no decode, so it is instant on any
+// machine and it inherits the active theme through CSS variables.
 function runSplash() {
   const box = $('splash');
-  const vid = $('splashVideo');
-  if (!box || !vid) return Promise.resolve();
-  // one intro per tab session: reloads (e.g. after a UI self-update) skip it
+  if (!box) return Promise.resolve();
   try {
     if (sessionStorage.getItem('tela.splash') === 'done') { box.remove(); return Promise.resolve(); }
   } catch (e) { /* ignore */ }
-  const bar = $('splashProgress');
-  const skip = $('splashSkip');
+  const bar = $('bootProgress');
   document.body.classList.add('splashing');
 
   const finish = (reason) => {
     if (box.dataset.done) return;
     box.dataset.done = '1';
     try { sessionStorage.setItem('tela.splash', 'done'); } catch (e) { /* ignore */ }
-    try { vid.pause(); } catch (e) { /* ignore */ }
     box.classList.add('done');
     document.body.classList.remove('splashing');
-    setTimeout(() => { box.remove(); }, 700);
+    setTimeout(() => { box.remove(); }, 520);
     if (reason) console.log('[splash] ' + reason);
   };
 
-  vid.addEventListener('timeupdate', () => {
-    if (!bar || !vid.duration) return;
-    bar.style.width = Math.min(100, (vid.currentTime / vid.duration) * 100) + '%';
-  });
-  vid.addEventListener('ended', () => finish('ended'));
-  vid.addEventListener('error', () => finish('no video'));
-  skip.onclick = () => finish('skipped');
-  document.addEventListener('keydown', (e) => {
-    if (!box.dataset.done && (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault();
-      finish('key ' + e.key);
-    }
-  }, { once: false });
-
-  // try with sound first; browsers only allow muted autoplay, so fall back
-  vid.muted = true;
-  const p = vid.play();
-  if (p && p.catch) p.catch(() => finish('autoplay blocked'));
+  if (bar) requestAnimationFrame(() => { bar.style.width = '100%'; });
+  // ~1s: long enough to read the mark, short enough to never feel like waiting
+  const t = setTimeout(() => finish('done'), 1080);
+  box.onclick = () => { clearTimeout(t); finish('clicked'); };
   return new Promise((resolve) => {
     const iv = setInterval(() => {
       if (box.dataset.done) { clearInterval(iv); resolve(); }
-    }, 120);
+    }, 60);
   });
+}
+
+// ---------------------------------------------------------------- theme
+function currentTheme() {
+  const stored = (() => { try { return localStorage.getItem('tela.theme'); } catch (e) { return null; } })();
+  if (stored === 'dark' || stored === 'light') return stored;
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(t, persist) {
+  const theme = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  const btn = $('btn-theme');
+  if (btn) {
+    btn.textContent = theme === 'dark' ? '☀' : '☾';
+    btn.title = theme === 'dark' ? '切到浅色' : '切到深色';
+  }
+  if (persist) { try { localStorage.setItem('tela.theme', theme); } catch (e) { /* ignore */ } }
+}
+
+function bindTheme() {
+  applyTheme(currentTheme(), false);
+  const btn = $('btn-theme');
+  if (!btn) return;
+  btn.onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next, true);
+  };
+  // follow the OS only while the user has not chosen explicitly
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => {
+      let stored = null;
+      try { stored = localStorage.getItem('tela.theme'); } catch (e) { /* ignore */ }
+      if (!stored) applyTheme(mq.matches ? 'dark' : 'light', false);
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+  }
 }
 
 // ---------------------------------------------------------- recent (fold)
@@ -2625,6 +2630,7 @@ function reloadKeepingDraft() {
   location.reload();
 }
 (async function boot() {
+  bindTheme();
   wire();
   startUpdateWatch();
   bindLightbox();
