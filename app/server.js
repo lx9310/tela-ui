@@ -135,6 +135,55 @@ function saveRelay(token, repo) {
   return path.join(DATA_DIR, 'relay.json');
 }
 
+const relayFailure = (status, txt) => {
+  let message = 'GitHub 返回 ' + status;
+  try {
+    const j = JSON.parse(txt);
+    if (j && j.message) message = j.message;
+  } catch (_) {}
+  const mk = (code, hint, extra) => ({ code, hint, message: message + (extra ? '（' + extra + '）' : '') });
+  if (status === 401) return mk('bad-token', 'Token 无效或已过期：到 GitHub → Settings → Developer settings → Fine-grained tokens 重新生成，把 Issues 设为 Read and write。');
+  if (status === 403) {
+    if (/rate limit/i.test(message)) return mk('rate-limit', '触发 GitHub 限流，等几分钟再试。');
+    if (/not accessible|Resource not accessible/i.test(message)) {
+      return mk('scope', 'Token 没有这个仓库的 Issues 写权限：编辑 token → Repository access 勾选该仓库 → Permissions → Issues 改成 Read and write，保存后重新填一次。');
+    }
+    return mk('forbidden', 'GitHub 拒绝了这个请求（权限或组织策略）。');
+  }
+  if (status === 404) return mk('not-found', '仓库或 Issues 功能不可用：确认仓库名正确、Issues 已开启、token 的 Repository access 包含它。');
+  if (status === 410) return mk('issues-off', '这个仓库关掉了 Issues，去仓库 Settings 里打开。');
+  if (status === 422) return mk('invalid', '提交内容被 GitHub 判为不合法（标题或正文为空、标签不存在等）。');
+  if (status === 429) return mk('rate-limit', '提交太频繁，稍后再试。');
+  return mk('http-' + status, '把这条错误截图发给作者即可。');
+};
+
+async function probeRelay() {
+  const relay = readRelay();
+  if (!relay) return { ok: false, configured: false, code: 'no-token', message: '这台机器没有配置反馈通道（缺 token）', hint: '作者发布时会把 token 打包进来；自己用的话可以在设置里填。' };
+  const call = async (url) => {
+    const r = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + relay.token, Accept: 'application/vnd.github+json', 'User-Agent': 'tela-ui' },
+    });
+    return { status: r.status, text: await r.text() };
+  };
+  try {
+    const repo = await call('https://api.github.com/repos/' + relay.repo);
+    if (repo.status !== 200) {
+      const info = relayFailure(repo.status, repo.text);
+      return { ok: false, configured: true, repo: relay.repo, status: repo.status, code: info.code, message: info.message, hint: info.hint };
+    }
+    const issues = await call('https://api.github.com/repos/' + relay.repo + '/issues?per_page=1');
+    if (issues.status !== 200) {
+      const info = relayFailure(issues.status, issues.text);
+      return { ok: false, configured: true, repo: relay.repo, status: issues.status, code: info.code, message: info.message, hint: info.hint };
+    }
+    const j = JSON.parse(issues.text);
+    return { ok: true, configured: true, repo: relay.repo, readable: Array.isArray(j), openIssues: Array.isArray(j) ? j.length : 0 };
+  } catch (e) {
+    return { ok: false, configured: true, repo: relay.repo, code: 'network', message: '连不上 api.github.com：' + e.message, hint: '检查网络或代理；公司网络可能屏蔽了 GitHub API。' };
+  }
+}
+
 const RELAY_SENT = [];
 
 async function postIssue(title, body) {
@@ -155,17 +204,12 @@ async function postIssue(title, body) {
   });
   const txt = await r.text();
   if (!r.ok) {
-    let msg = '提交失败 (' + r.status + ')';
-    try {
-      const j = JSON.parse(txt);
-      if (j && j.message) {
-        msg = '提交失败：' + j.message;
-        if (/not accessible|Bad credentials|requires authentication/i.test(j.message)) {
-          msg += '｜Token 权限不足：打开 https://github.com/settings/personal-access-tokens ，编辑该 token，把 Permissions → Issues 改成 Read and write 再试。';
-        }
-      }
-    } catch (_) {}
-    const e = new Error(msg); e.status = 502; throw e;
+    const info = relayFailure(r.status, txt);
+    const e = new Error(info.message);
+    e.status = 502;
+    e.code = info.code;
+    e.hint = info.hint;
+    throw e;
   }
   const j = JSON.parse(txt);
   RELAY_SENT.push(now);
@@ -1817,7 +1861,12 @@ function buildRenderArgs(f) {
   if (f.negative && Number(f.cfg) > 1) args.push('--prompt-neg', promptArg(f.negative, 'neg'));
 
   if (f.width && f.height) {
-    args.push('--width', String(snap32(f.width)), '--height', String(snap32(f.height)));
+    const w = snap32(f.width);
+    const h = snap32(f.height);
+    // Stills ignore --width/--height (the image path stays on its 360x484 draft);
+    // the engine only honours an explicit WxH through --size.
+    if (isImage) args.push('--size', w + 'x' + h);
+    else args.push('--width', String(w), '--height', String(h));
   } else if (f.size) {
     args.push('--size', f.size);
   }
@@ -2181,7 +2230,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/feedback' && req.method === 'POST') {
       // Preferred: post straight into the repo's Issues with the relay token, so
       // the reporter needs no account at all. Always keep a local Markdown copy,
-      // which is also the fallback when no relay is configured.
+      // and always tell the caller *what happened* - a silent fallback reads as
+      // "the button is broken" to someone on the other end.
       const body = await readJsonBody(req, 512 * 1024);
       const title = String(body.title || 'feedback').slice(0, 120);
       const text = String(body.text || '');
@@ -2190,12 +2240,34 @@ const server = http.createServer(async (req, res) => {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
       const file = path.join(dir, 'feedback-' + stamp + '.md');
       fs.writeFileSync(file, '# ' + title + '\n\n' + text + '\n', 'utf8');
+      const relay = readRelay();
+      if (!relay) {
+        return json(res, 200, {
+          ok: false, via: 'file', path: file, dir, code: 'no-token',
+          relayMissing: true,
+          message: '这台机器没有配置反馈通道（缺 token），反馈只存在本地',
+          hint: '把内容复制发给作者，或让作者把 relay.json 放进程序目录后再试。',
+        });
+      }
       try {
         const sent = await postIssue(title, text);
-        return json(res, 200, { ok: true, path: file, dir, issue: sent });
+        return json(res, 200, { ok: true, via: 'relay', path: file, dir, issue: sent });
       } catch (e) {
-        return json(res, 200, { ok: true, path: file, dir, relayError: e.message, relayMissing: !readRelay() });
+        return json(res, 200, {
+          ok: false, via: 'file', path: file, dir,
+          code: e.code || 'unknown', message: e.message, hint: e.hint || '',
+          repo: relay.repo,
+        });
       }
+    }
+
+    if (p === '/api/feedback/status') {
+      const relay = readRelay();
+      return json(res, 200, { configured: !!relay, repo: relay ? relay.repo : (CONFIG.updateRepo || ''), sourceFile: relay ? relay.file : '' });
+    }
+
+    if (p === '/api/feedback/test' && req.method === 'POST') {
+      return json(res, 200, await probeRelay());
     }
 
     if (p === '/api/relay') {

@@ -1468,7 +1468,7 @@ main { flex: 1 1 auto; min-width: 0; }
 [data-theme="dark"] .thumb .cap, [data-theme="dark"] .thumb b { color: var(--text); }
 [data-theme="dark"] .modal-box { background: #12161f; }
 /* optical centring: the scroll container reserves a gutter on the right */
-.form-panel .segmented.centered { margin-left: 12px; }
+.form-panel .segmented.centered { margin-left: 0; }
 /* the labels are two characters wide; keep the rail compact */
 .sidenav-foot .env-chip { font-size: 11px; padding: 4px 8px; }
 .sidenav-foot .rail-btn { padding: 4px 8px; }
@@ -1494,3 +1494,217 @@ main { flex: 1 1 auto; min-width: 0; }
 .kv { display: grid; grid-template-columns: 84px 1fr; gap: 6px 12px; font-size: 12.5px; }
 .kv b { font-weight: 500; color: var(--dim); }
 .kv span { color: var(--text); word-break: break-all; }
+
+/* ---------------------------------------------------------- feedback verdict */
+.fb-status {
+  display: flex; flex-direction: column; gap: 5px;
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  font-size: 12.5px; line-height: 1.55;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+}
+.fb-status.ok { border-color: rgba(34, 197, 94, .45); background: rgba(34, 197, 94, .1); }
+.fb-status.bad { border-color: rgba(239, 68, 68, .45); background: rgba(239, 68, 68, .09); }
+.fb-status b { font-weight: 650; }
+.fb-status.ok b { color: #15803d; }
+.fb-status.bad b { color: #b91c1c; }
+[data-theme="dark"] .fb-status.ok b { color: #4ade80; }
+[data-theme="dark"] .fb-status.bad b { color: #f87171; }
+.fb-status .mut { color: var(--dim); font-size: 11.5px; word-break: break-all; }
+.fb-status .hint { color: var(--text); opacity: .85; }
+.fb-status a { color: var(--accent); text-decoration: none; }
+.fb-status .fb-actions { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+#set-relay-state.pillish { font-size: 12px; }
+
+/* ===================================================== 1.4.3 UI pass */
+/* scroll gutter kept the right inset wider than the left one */
+.form-panel { padding-left: 16px; padding-right: 16px; }
+.form-scroll { padding-right: 0; scrollbar-gutter: stable; }
+
+/* engine chips: one line, short label only */
+.engines .chip { flex-direction: row; align-items: center; gap: 0; padding: 8px 14px; }
+.engines .chip b { font-size: 13px; }
+.engines .chip span { display: none; }
+
+/* seed column was a hair too narrow for -1 plus the dice */
+.grid4.tight { grid-template-columns: minmax(150px, 1.6fr) 78px 78px minmax(126px, 1.05fr); }
+.grid4.tight #seed { min-width: 92px; }
+.inline #seed { min-width: 92px; }
+
+
+/* the run bar floats over the form instead of painting its own slab */
+.runbar { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
+.form-panel .runbar { background: transparent; }
+
+/* job meta: one segmented timeline + percentage */
+.jobmeta { display: flex; align-items: center; gap: 10px; height: 34px; flex-wrap: nowrap; }
+.jobmeta .jbar {
+  display: flex; flex: 1 1 auto; height: 22px; border-radius: 8px; overflow: hidden;
+  background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.jobmeta .seg {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10.5px; letter-spacing: .2px; color: #fff; white-space: nowrap;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 6px;
+  border-right: 1px solid rgba(255, 255, 255, .18);
+}
+.jobmeta .seg:last-child { border-right: 0; }
+.jobmeta .s-prompt { background: #8b8ff5; }
+.jobmeta .s-pack { background: #7c8ff5; }
+.jobmeta .s-restore { background: #6f9ef2; }
+.jobmeta .s-sample { background: linear-gradient(90deg, #6c63ff, #a855f7); }
+.jobmeta .s-decode { background: #c084fc; }
+.jobmeta .s-encode { background: #f0a3d8; }
+.jobmeta .s-live { background: linear-gradient(90deg, #6c63ff, #d067e8); }
+.jobmeta .jpct { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); }
+
+/* topbar chips in dark: the light pills looked like stickers on the dark bar */
+[data-theme="dark"] .statusline {
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 255, 255, .09);
+  color: #c8d2e4;
+}
+[data-theme="dark"] .statusline .st { color: #c8d2e4; }
+[data-theme="dark"] .statusline .sep { background: rgba(255, 255, 255, .16); }
+[data-theme="dark"] .ui-ver {
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: #d7def0;
+}
+[data-theme="dark"] .brand-sub { color: #8d99b3; }
+
+/* runbar really opaque: later theme rules were overriding the transparent pass */
+.form-panel .runbar { background: transparent !important; box-shadow: none !important; backdrop-filter: none !important; }
+[data-theme="dark"] .form-panel .runbar { background: transparent !important; }
+
+/* seed: the dice button used to eat the column and squeeze the input to a sliver */
+.grid4.tight { grid-template-columns: minmax(150px, 1.6fr) 76px 76px minmax(150px, 1.05fr); }
+.grid4.tight .field .inline, .grid4 .field .inline { display: flex; gap: 6px; min-width: 0; align-items: center; }
+.grid4 #seed { flex: 1 1 auto; min-width: 0; width: auto; text-align: center; }
+.grid4 #btn-dice { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; }
+
+/* ===================================================== 1.4.3 spacing pass */
+/* a little more air between the rows of the form */
+.form-panel { gap: 18px; }
+.form-panel .field { gap: 10px; }
+.form-panel .field > label { margin-bottom: 1px; }
+.form-panel .lblrow { gap: 8px; }
+.form-scroll { padding-bottom: 64px; }
+.form-panel .hint { line-height: 1.6; }
+
+/* mode switch: centred in the column, not pinned to the left edge */
+.form-panel .segmented {
+  display: flex; width: 100%; box-sizing: border-box; justify-content: center;
+}
+.form-panel .segmented button { flex: 1 1 auto; text-align: center; }
+
+/* the resolution select was clipping "2 MP · 推荐 · 1888×1888" */
+.grid4.tight { grid-template-columns: minmax(196px, 1.7fr) 76px 76px minmax(150px, 1.1fr); }
+
+/* the panel itself owns the right edge: no padding there, the scrollbar sits
+   flush against it and the left inset stays 16px */
+.form-panel { padding-right: 0 !important; }
+.form-scroll { padding-right: 0 !important; }
+/* the 4-up row must fit the 461px column box: 150+72+72+120+3*8 = 438 */
+.grid4.tight { grid-template-columns: minmax(150px, 1.4fr) 72px 72px minmax(120px, 1fr); gap: 8px !important; }
+.form-scroll { overflow-x: hidden; }
+.grid4 #seed { min-width: 0; }
+.grid4 .field .inline { gap: 5px; }
+.grid4 #btn-dice { flex: 0 0 30px; width: 30px; }
+.grid4 #seed { flex: 1 1 0; min-width: 0; }
+/* ------------------------------------------------ form panel v2 (sectioned) */
+.form-panel .form-scroll {
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 16px 0 64px 16px;
+}
+.sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sec.hidden, .sec.off { display: none !important; }
+.sec-mode { gap: 6px; }
+.sec .lblrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.sec > label, .sec .lblrow > label { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--dim); }
+.prompt-foot { display: flex; justify-content: flex-end; margin-top: -2px; }
+.prompt-foot .hint { font-size: 11px; }
+#prompt { min-height: 116px; resize: vertical; }
+.canvas-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.canvas-row .field.grow { min-width: 0; }
+.numgroup { display: flex; gap: 8px; align-items: flex-end; }
+.num { display: flex; flex-direction: column; gap: 4px; }
+.num > span:first-child { font-size: 10.5px; color: var(--dim); letter-spacing: .02em; white-space: nowrap; }
+.num input { width: 72px; text-align: center; }
+.num .inline { gap: 4px; }
+.num.off { display: none; }
+#num-seed input#seed { width: 86px; }
+#num-seed .btn.icon { width: 30px; height: 32px; padding: 0; }
+.recipe-sum {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px;
+  border-radius: 12px; border: 1px dashed var(--line-strong); background: transparent;
+  color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left;
+  transition: border-color .16s, color .16s;
+}
+.recipe-sum:hover { border-color: var(--accent); color: var(--accent); }
+.recipe-sum .rlabel { font-size: 11px; color: var(--dim); letter-spacing: .04em; }
+.recipe-sum .rtext {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.recipe-sum .chev { transition: transform .18s; color: var(--dim); }
+.recipe-sum.open .chev { transform: rotate(180deg); }
+.recipe-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.adv summary { display: flex; align-items: center; gap: 8px; }
+.sum-badge {
+  font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+  background: rgba(245, 158, 11, .14); color: #b45309;
+}
+[data-theme="dark"] .sum-badge { background: rgba(245, 158, 11, .2); color: #f0b45c; }
+.adv[open] summary { margin-bottom: 12px; }
+.adv .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.adv #neg-wrap { margin-bottom: 12px; }
+
+/* form v2 refinements */
+.sec-prompt { flex: 1 1 auto; min-height: 0; }
+.sec-prompt #prompt { flex: 1 1 auto; }
+.canvas-row { align-items: flex-start; }
+.canvas-row .cap { font-size: 10.5px; color: var(--dim); letter-spacing: .02em; white-space: nowrap; margin-bottom: 4px; display: block; }
+.canvas-row .field.grow { display: flex; flex-direction: column; gap: 4px; }
+.sec .lblrow .btn.ghost { border-color: var(--line-strong); background: var(--surface-2); }
+.numgroup { padding-top: 17px; }
+.form-panel .form-scroll { padding-bottom: 56px; }
+
+.adv summary {
+  padding: 8px 10px; border-radius: 10px; background: var(--panel2);
+  border: 1px solid transparent; transition: background .16s, border-color .16s;
+}
+.adv summary:hover { background: rgba(125, 124, 255, .1); border-color: var(--line-strong); }
+.sec-canvas .chips { margin-bottom: 2px; }
+
+/* never let the prompt shrink below its content: grow when there is room,
+   keep natural height (and scroll) when the recipe drawer is open */
+.sec-prompt { flex: 1 0 auto; min-height: 190px; }
+.sec-prompt #prompt { flex: 0 0 auto; min-height: 116px; }
+.form-scroll > .sec { flex: 0 0 auto; }
+.form-scroll > .sec-prompt { flex: 1 0 auto; }
+.sec-refs, .sec-lora { border-top: 1px dashed var(--line); padding-top: 14px; }
+.sec-recipe { padding-top: 2px; }
+.sec > .cap { font-size: 10.5px; color: var(--dim); letter-spacing: .02em; }
+/* trim ~60px so i2v/ref2va also fit a 1080p window without scrolling */
+.form-panel .form-scroll { gap: 14px; padding-bottom: 52px; }
+.sec-prompt { min-height: 172px; }
+.sec-prompt #prompt { min-height: 104px; }
+.slots .slot { min-height: 124px; }
+.sec-recipe .recipe-sum { padding: 8px 12px; }
+.sec-lora .chips:empty { display: none; }
+/* final trim: refs modes should also fit a 1080p window */
+.form-panel .form-scroll { gap: 13px; }
+.sec-prompt { min-height: 156px; }
+.sec-prompt #prompt { min-height: 96px; }
+.slots .slot { min-height: 104px; }
+.sec-refs, .sec-lora { padding-top: 10px; }
+.adv summary { padding: 6px 10px; }
+.sec > .hint:empty, .field > .hint:empty { display: none; }
+.sec-prompt { min-height: 140px; }
+.slots .slot { min-height: 88px; }
+.slots .slot .slot-icon { font-size: 20px; margin-bottom: 2px; }
+[data-theme="dark"] .out-panel .result { background: var(--panel2); background-image: none; }
+/* the textarea itself should absorb the slack, not the section box */
+.sec-prompt { flex: 1 1 auto; min-height: 152px; }
+.sec-prompt #prompt { flex: 1 1 auto; min-height: 104px; height: auto; }

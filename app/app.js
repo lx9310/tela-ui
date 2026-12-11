@@ -29,14 +29,14 @@ const VIDEO_TIERS = [
   ['0.4', '快速 · 0.4 MP'],
   ['0.92', '标准 · 0.92 MP'],
   ['1.6', '高清 · 1.6 MP'],
-  ['2.09', '1080P · 2.09 MP'],
+  ['2.09', '1080P 2.09MP'],
   ['custom', '自定义 W×H…'],
 ];
 const IMAGE_TIERS = [
   ['1', '1 MP'],
-  ['2', '2 MP · 推荐'],
+  ['2', '2 MP 推荐'],
   ['4', '4 MP'],
-  ['16', '16 MP · 原生'],
+  ['16', '16 MP'],
   ['custom', '自定义 W×H…'],
 ];
 
@@ -487,7 +487,7 @@ const KNOTS_PIKA = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0';
 
 const ENGINES = [
   {
-    id: 'pih3-4', label: '极速 4 步', tag: 'pi-H3',
+    id: 'pih3-4', label: '极速 4 步', short: '4 步', tag: 'pi-H3',
     note: 'pi-H3 DWD 无解码器路线，需要 19.5 GB 的 INT8 底座；只支持文生视频/图生视频，参考图模式用别的方案',
     modes: ['t2v', 'i2v'],
     ckpt: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
@@ -495,7 +495,7 @@ const ENGINES = [
     dwd: 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors', lora: null,
   },
   {
-    id: 'pika-6', label: '快速 6 步', tag: 'Pika',
+    id: 'pika-6', label: '快速 6 步', short: '6 步', tag: 'Pika',
     note: 'Pika H3 Flex + lcm，官方参考模式配方，比 8 步快约 20%',
     modes: ['ref2va'],
     ckpt: 'minimax-h3-ref2va-int4.safetensors',
@@ -503,7 +503,7 @@ const ENGINES = [
     dwd: '', lora: 'pika_h3_flex_ref2va_comfy_bf16.safetensors',
   },
   {
-    id: 'lx2v-8', label: '标准 8 步', tag: 'LightX2V',
+    id: 'lx2v-8', label: '标准 8 步', short: '8 步', tag: 'LightX2V',
     note: 'LightX2V 蒸馏 LoRA + euler + 官方 8 步日程，最通用的组合',
     modes: ['t2v', 'i2v', 'ref2va', 'refv2v'],
     ckptBy: (m) => (/ref2v|ref2va|refv2v/i.test(m) ? 'minimax-h3-ref2va-int4.safetensors' : 'minimax-h3-fl2va-int4.safetensors'),
@@ -513,7 +513,7 @@ const ENGINES = [
       : 'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'),
   },
   {
-    id: 'still-20', label: '静帧 20 步', tag: 'Image',
+    id: 'still-20', label: '静帧 20 步', short: '20 步', tag: 'Image',
     note: '图像底座没有蒸馏 LoRA，跑满 20 步细节才立得住',
     modes: ['still'],
     ckpt: 'minimax-h3-image-int4.safetensors',
@@ -552,7 +552,8 @@ function renderEngines() {
     const b = document.createElement('button');
     b.className = 'chip' + (S.engine === e.id ? ' on' : '') + (miss.length ? ' disabled' : '');
     b.dataset.engine = e.id;
-    b.innerHTML = '<b>' + esc(e.label) + '</b><span>' + esc(e.tag) + '</span>';
+    b.innerHTML = '<b>' + esc(e.short || e.label) + '</b>';
+    b.setAttribute('aria-label', e.label + ' · ' + e.tag);
     b.title = miss.length ? '缺少文件：' + miss.join('、') : e.note;
     if (!miss.length) b.onclick = () => applyEngine(e.id);
     box.appendChild(b);
@@ -607,6 +608,7 @@ function applyEngine(id) {
   }
   renderEngines();
   renderLoraChips();
+  if (typeof renderRecipeSummary === 'function') renderRecipeSummary();
   renderLoraWarn();
   syncModeFields();
   updateCmdPreview();
@@ -673,6 +675,7 @@ const REF_HINT = {
 };
 
 function syncModeFields() {
+  if (typeof syncPolishButton === 'function') syncPolishButton();
   const img = isImageMode();
   const lock = mustCfg1();
   const cfgRow = $('row-cfg');
@@ -702,6 +705,11 @@ function syncModeFields() {
   // keep S.refs in sync with what the mode actually accepts
   if (!wantsRefs && S.refs.length) { S.refs = []; }
   renderRefChips();
+  const numSec = $('num-seconds');
+  if (numSec) numSec.classList.toggle('off', img);
+  const badge = $('adv-badge');
+  if (badge) badge.classList.toggle('hidden', lock);
+  if (typeof renderRecipeSummary === 'function') renderRecipeSummary();
   const dz = $('dropzoneHint');
   if (dz) dz.textContent = wantsRefs ? '松开即作为「' + REF_LABEL[$('refKind').value] + '」加入' : '当前模式不需要参考素材';
   updateCmdPreview();
@@ -842,7 +850,8 @@ function labelTiers() {
     const mp = Number(o.value);
     if (!mp) { o.textContent = base; continue; }
     const sz = sizeFor(rw, rh, mp);
-    o.textContent = base.replace(/\s*·\s*[\d.]+\s*MP\s*$/i, '') + ' · ' + sz.w + '×' + sz.h;
+    const short = base.replace(/\s*推荐$/, '').replace(/\s*原生$/, '').replace(/\s*·\s*[\d.]+\s*MP\s*$/i, '');
+    o.textContent = short + ' · ' + sz.w + '×' + sz.h;
   }
 }
 
@@ -856,25 +865,75 @@ function updateSizeHint() {
   hint.textContent = '→ ' + s.w + '×' + s.h + ' · ' + s.mp.toFixed(2) + ' MP · ' + rw + ':' + rh;
 }
 
+// The recipe bar collapses the read-only knobs into one line: "8 步 · euler · shift 6/3 · 标准 8 步".
+function renderRecipeSummary() {
+  const el = $('recipe-sum');
+  if (!el) return;
+  const img = isImageMode();
+  const parts = [];
+  const steps = Number(($('steps') || {}).value || 0);
+  if (steps) parts.push(steps + ' 步');
+  const sp = ($('sampler') || {}).value;
+  if (sp) parts.push(sp);
+  const sh = (($('shift') || {}).value || '').trim();
+  if (sh) parts.push('shift ' + sh);
+  const e = currentEngine();
+  if (e) parts.push(e.label);
+  if (!img) {
+    const a = $('audio');
+    if (a) parts.push(a.options[a.selectedIndex].text);
+  }
+  el.textContent = parts.join(' · ') || '—';
+}
+
+function wireRecipe() {
+  const btn = $('recipe-toggle');
+  const body = $('recipe-body');
+  if (btn && body) {
+    // start collapsed unless the user expanded it before
+    const open = localStorage.getItem('tela.recipe.open') === '1';
+    body.classList.toggle('hidden', !open);
+    btn.classList.toggle('open', open);
+    btn.onclick = () => {
+      const next = body.classList.toggle('hidden');
+      btn.classList.toggle('open', !next);
+      localStorage.setItem('tela.recipe.open', next ? '0' : '1');
+    };
+  }
+  for (const id of ['steps', 'sampler', 'shift', 'audio', 'seconds', 'cfg']) {
+    const el = $(id);
+    if (!el) continue;
+    el.addEventListener('input', renderRecipeSummary);
+    el.addEventListener('change', renderRecipeSummary);
+  }
+  renderRecipeSummary();
+}
+
 function updateSecondsHint() {
   const isImage = S.mode === 'still' || S.mode === 'r2i';
   const hint = $('secHint');
   const ph = $('prompt-hint');
+  const foot = $('prompt-foot');
   if (isImage) {
-    if (hint) hint.textContent = '静帧（单帧）';
+    if (hint) hint.textContent = '';
     if (ph) ph.textContent = '描述画面内容与风格';
+    const st = Number(($('steps') || {}).value || 0);
+    if (foot) foot.textContent = '单帧' + (st ? ' · ' + st + ' 步' : '');
     return;
   }
   const sec = Number($('seconds').value || 0);
   const f = snapFrames(Math.round(24 * sec));
   const real = f / 24;
   if (hint) {
-    hint.textContent = '= ' + f + ' 帧 · ' + real.toFixed(2) + ' 秒'
-      + (Math.abs(real - sec) > 0.25 ? '（引擎按 17k+5 帧对齐）' : '');
+    // only surface the extra line when the 17k+5 snapping actually changed the length
+    hint.textContent = Math.abs(real - sec) > 0.25
+      ? '= ' + f + ' 帧 · ' + real.toFixed(2) + ' 秒（引擎按 17k+5 帧对齐）'
+      : '';
   }
   if (ph) {
     ph.textContent = '描述主体、动作、镜头、光线、风格 · 约 ' + real.toFixed(1) + ' 秒 / ' + f + ' 帧';
   }
+  if (foot) foot.textContent = '约 ' + real.toFixed(1) + ' 秒 · ' + f + ' 帧 · ' + (Number(($('steps') || {}).value || 0) || 0) + ' 步';
 }
 
 // ------------------------------------------------------------------ chips
@@ -1059,6 +1118,37 @@ function quote(a) {
 }
 
 // ------------------------------------------------------------------ job
+// Phases as one proportional bar: each number lives inside its own segment, so a
+// second row of chips repeating them is not needed.
+function renderJobMeta(job, running, pct) {
+  const box = $('job-meta');
+  if (!box) return;
+  const stages = job.meta.stages || {};
+  const order = [['prompt_ms', 'Prompt'], ['pack_ms', 'Pack'], ['restore_ms', 'Restore'],
+                 ['sample_ms', 'Sample'], ['decode_ms', 'Decode'], ['encode_ms', 'Encode']];
+  const segs = order.map(([k, label]) => ({ k, label, ms: Number(stages[k]) || 0 })).filter((x) => x.ms > 0);
+  const total = segs.reduce((n, x) => n + x.ms, 0);
+  let bar = '';
+  if (segs.length && total > 0) {
+    bar = segs.map((x) => {
+      const w = Math.max(6, Math.round((x.ms / total) * 1000) / 10);
+      const inside = w >= 12;
+      const text = inside ? x.label + ' ' + (x.ms / 1000).toFixed(1) + 's' : '';
+      return '<span class="seg s-' + x.k.replace('_ms', '') + '" style="flex:' + w + ' 1 0" title="'
+        + x.label + ' ' + (x.ms / 1000).toFixed(1) + 's">' + text + '</span>';
+    }).join('');
+  } else {
+    const unit = job.meta.unit;
+    const step = job.meta.stepText || '';
+    const label = unit ? (unit.done + '/' + unit.total) : (step || '');
+    if (label) bar = '<span class="seg s-live" style="flex:1 1 0">' + esc(label) + '</span>';
+  }
+  const pctText = running ? Math.round(pct || 0) + '%' : (job.status === 'done' ? '100%' : '');
+  const thin = document.querySelector('.out-panel .progress');
+  if (thin) thin.style.display = bar ? 'none' : '';
+  box.innerHTML = bar ? '<div class="jbar">' + bar + '</div><span class="jpct">' + pctText + '</span>' : '';
+}
+
 function applyJob(job, quiet) {
   S.job = job;
   if (!job) {
@@ -1103,7 +1193,7 @@ function applyJob(job, quiet) {
       if (k === 'checkpoint' || k === 'vae' || k === 'lora') meta.push(k + ': ' + v.file);
     }
   }
-  $('job-meta').innerHTML = meta.map((x) => '<span class="m">' + esc(x) + '</span>').join('');
+  renderJobMeta(job, running, pct);
   if (!quiet && !running) {
     if (job.kind === 'update' && job.meta && job.meta.action === 'check' && job.status === 'done') {
       if (job.meta.updateAvailable) {
@@ -1362,6 +1452,24 @@ function showResult(file) {
 // sections. This opens a small editor: one sentence in, structured prompt out.
 // A local OpenAI-compatible model does the writing when the user configured one;
 // otherwise the server lays out the same skeleton for the user to edit.
+function syncPolishButton() {
+  const b = $('btn-polish');
+  if (!b) return;
+  const still = S.mode === 'still';
+  b.textContent = still ? '图像提示词' : '六段式';
+  b.title = still
+    ? '把一句话扩写成 MiniMax-H3-Image 的单段图像提示词'
+    : '把一句话扩写成 MiniMax-H3 官方六段式';
+  const t = $('pp-title');
+  if (t) t.textContent = still ? '图像提示词助手' : '六段式提示词助手';
+  const o = $('pp-out');
+  if (o) {
+    o.placeholder = still
+      ? '粘贴 AI 返回的一段图像提示词（英文）。没有 AI？点「铺骨架」自己写。'
+      : '粘贴 AI 返回的六段式内容（英文）。没有 AI？点「铺骨架」自己写。';
+  }
+}
+
 function openPolish() {
   const m = $('pp-modal');
   if (!m) return;
@@ -1372,11 +1480,52 @@ function openPolish() {
   $('pp-note').textContent = '';
   if (!$('pp-brief').value.trim()) $('pp-brief').value = $('prompt').value.trim();
   renderBriefRefs();
+  syncPolishButton();
   m.classList.remove('hidden');
   $('pp-brief').focus();
 }
 
 function closePolish() { const m = $('pp-modal'); if (m) m.classList.add('hidden'); }
+
+
+// MiniMax-H3-Image takes a single descriptive paragraph: no shot list, no time
+// codes, no dialogue, no soundscape. Different model, different grammar.
+function imageBriefPrompt() {
+  const brief = $('pp-brief').value.trim() || '(one line describing the picture)';
+  const ratio = S.ratio || '16:9';
+  const mp = S.tier ? (S.tier + ' MP') : '';
+  const refs = refItems();
+  const ref = refs[0];
+  const lines = [
+    'You are a prompt engineer for the MiniMax-H3-Image model, a 16-megapixel text-to-image engine.',
+    'Rewrite the one-line idea below as ONE prompt paragraph that can be fed to the model as-is.',
+    'Write in English. Output the prompt only - no headings, no bullet points, no preamble, no explanations.',
+    '',
+    'Cover exactly these things, in this order, woven into flowing sentences:',
+    '1. Subject: who or what, with the details that make it specific (age, build, hair, clothing, materials, colours, expression or pose).',
+    '2. Setting: where it is, what is behind and around it, depth layers foreground / midground / background.',
+    '3. Composition: shot size (extreme close-up to wide), camera height, framing and where the subject sits in frame.',
+    '4. Light: source, direction, quality (hard or soft), time of day, and the shape of the shadows it throws.',
+    '5. Lens and focus: focal length feel, depth of field, what is sharp and what falls off.',
+    '6. Surface and grade: material texture (skin, fabric, metal, water), and the colour grade in plain words.',
+    '',
+    'Rules:',
+    '1. One paragraph, 80-140 words. Present tense, declarative, no "maybe" or "could".',
+    '2. No shot lists, no timecodes, no camera moves, no motion verbs that imply animation - this is a still frame.',
+    '3. No dialogue tags, no sound description, no music.',
+    '4. No abstract adjectives ("cinematic", "atmospheric", "beautiful"). Replace them with visible facts.',
+    '5. Photographic realism by default: describe a real camera result, not a painting or an illustration, unless the idea asks for one.',
+    '6. State the aspect ratio at the end as a short tag: ' + ratio + (mp ? ' (' + mp + ')' : '') + '.',
+    '7. No text, captions, logos or watermarks in the image.',
+  ];
+  if (ref) {
+    lines.push('');
+    lines.push('Reference image attached: ' + ref.name + '. Keep the subject identity and the location from it, and change only what the idea asks for.');
+  }
+  lines.push('');
+  lines.push('The idea: ' + brief);
+  return lines.join('\n');
+}
 
 // The prompt an AI is asked to follow. It has to be self-contained: whoever
 // pastes it into a chat window only sends this text plus their one-liner, so
@@ -1412,6 +1561,7 @@ function renderBriefRefs() {
 // English on purpose: the model writes better English prompts, and an English
 // instruction makes the chat answer in English instead of translating the rules.
 function aiBrief() {
+  if (S.mode === 'still') return imageBriefPrompt();
   const brief = $('pp-brief').value.trim() || '(one line describing the shot)';
   const secsInput = $('seconds');
   const secs = (S.mode === 'still' ? 0 : (parseInt(secsInput && secsInput.value, 10) || 3));
@@ -1883,7 +2033,15 @@ function bindSettings() {
   const aboutModal = $('about-modal');
   const closeSet = () => setModal.classList.add('hidden');
   const closeAbout = () => aboutModal.classList.add('hidden');
-  if ($('btn-settings')) $('btn-settings').onclick = () => { paintSettings(); setModal.classList.remove('hidden'); };
+  if ($('btn-settings')) $('btn-settings').onclick = async () => {
+    paintSettings();
+    setModal.classList.remove('hidden');
+    try {
+      const st = await api('/api/feedback/status');
+      const el = $('set-relay-state');
+      if (el) el.textContent = st.configured ? ('已配置 · ' + st.repo) : '未配置（反馈只会存成文件）';
+    } catch (e) { /* leave the placeholder */ }
+  };
   if ($('btn-about')) $('btn-about').onclick = () => { paintAbout(); aboutModal.classList.remove('hidden'); };
   if ($('set-close')) $('set-close').onclick = closeSet;
   if ($('about-close')) $('about-close').onclick = closeAbout;
@@ -1894,6 +2052,15 @@ function bindSettings() {
   }
   if ($('set-outputs')) $('set-outputs').onclick = () => api('/api/reveal', { dir: 'outputs' }).catch(() => {});
   if ($('set-data')) $('set-data').onclick = () => api('/api/reveal', { dir: 'data' }).catch(() => {});
+  if ($('set-relay-test')) $('set-relay-test').onclick = async () => {
+    const box = $('set-relay-result');
+    if (box) { box.classList.remove('hidden', 'ok', 'bad'); box.innerHTML = '<span class="mut">正在连 GitHub…</span>'; }
+    let r = null;
+    try { r = await api('/api/feedback/test', { method: 'POST' }); }
+    catch (e) { r = { ok: false, code: 'network', message: e.message }; }
+    paintFeedbackResult(box, r && r.ok ? { ok: true, issue: { repo: r.repo, number: '(通道正常)' } } : r);
+    if (r && r.ok) { box.classList.add('ok'); box.innerHTML = '<b>✓ 通道正常</b><span>' + esc(r.repo) + ' 可以接收反馈</span>'; }
+  };
 }
 
 // ------------------------------------------------------------------ events
@@ -1915,6 +2082,7 @@ function wire() {
     };
   }
   bindSettings();
+  wireRecipe();
 
   // modes
   for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.mode);
@@ -2350,24 +2518,75 @@ async function sendFeedback() {
   const { title, body, diag } = feedbackBody();
   if (!title) { toast('先写一句标题', true); $('fb-title').focus(); return; }
   const text = (body || '（在这里描述问题 / 期望）') + '\n\n---\n### 环境\n' + diag;
+  const out = $('fb-status');
+  const btn = $('fb-mail');
+  if (out) { out.classList.remove('hidden', 'ok', 'bad'); out.innerHTML = '<span class="mut">正在提交…</span>'; }
+  if (btn) btn.disabled = true;
   let r = null;
   try {
     r = await api('/api/feedback', { method: 'POST', body: { title, text } });
   } catch (e) {
-    const copied = await copyText('【' + title + '】\n\n' + text);
-    toast('提交失败：' + e.message + (copied ? '（内容已复制）' : ''), true);
+    r = { ok: false, code: 'network', message: '连不上本机服务：' + e.message, hint: '界面进程可能刚重启，刷新一下页面再试。' };
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+  paintFeedbackResult(out, r);
+  if (r && r.ok && r.issue && r.issue.number) {
+    toast('✓ 已提交给作者：#' + r.issue.number);
     return;
   }
-  if (r && r.issue && r.issue.number) {
-    $('fb-hint').textContent = '已提交到 ' + r.issue.repo + ' 的第 ' + r.issue.number + ' 号 issue，可以关掉这个窗口了。';
-    toast('已提交给作者：#' + r.issue.number);
-    closeFeedback();
-    return;
-  }
-  // No relay on this machine at all: the mail/clipboard path is the only way out.
-  if (r && r.relayMissing) { await mailFeedback(title, text); return; }
+  toast('✗ 没提交成功：' + (r.message || '未知原因'), true);
+  // Still give them the offline way out, without hiding what failed.
   const copied = await copyText('【' + title + '】\n\n' + text);
-  toast('提交失败：' + ((r && (r.relayError || r.error)) || '未知原因') + (copied ? '（内容已复制，可直接发给作者）' : ''), true);
+  if (copied && out) {
+    const tip = document.createElement('span');
+    tip.className = 'mut';
+    tip.textContent = '内容已复制到剪贴板，可以直接发给作者。';
+    out.appendChild(tip);
+  }
+}
+
+
+// A feedback attempt must always end with something visible: green with the issue
+// number, or red with the exact reason plus what to do next.
+function paintFeedbackResult(el, r) {
+  if (!el) return;
+  el.classList.remove('hidden', 'ok', 'bad');
+  const rows = [];
+  const ok = !!(r && r.ok && r.issue && r.issue.number);
+  el.classList.add(ok ? 'ok' : 'bad');
+  if (ok) {
+    rows.push('<b>✓ 已提交到 ' + esc(r.issue.repo || '') + ' #' + r.issue.number + '</b>');
+    if (r.issue.url) rows.push('<a href="' + esc(r.issue.url) + '" target="_blank" rel="noopener">打开这条 issue</a>');
+    if (r.path) rows.push('<span class="mut">本地也存了一份：' + esc(r.path) + '</span>');
+    el.innerHTML = rows.join('');
+    return;
+  }
+  const code = (r && r.code) || '';
+  const msg = (r && (r.message || r.error)) || '未知原因';
+  rows.push('<b>✗ 没有提交成功</b>');
+  rows.push('<span>' + esc(msg) + '</span>');
+  if (r && r.hint) rows.push('<span class="hint">' + esc(r.hint) + '</span>');
+  if (code) rows.push('<span class="mut">错误码 ' + esc(code) + (r && r.repo ? ' · ' + esc(r.repo) : '') + '</span>');
+  if (r && r.via === 'file') rows.push('<span class="mut">反馈已写入本地：' + esc(r.path || '') + '</span>');
+  rows.push('<span class="fb-actions">'
+    + '<button class="btn mini" data-act="copy">复制错误详情</button>'
+    + '<button class="btn mini" data-act="file">存成文件</button>'
+    + '<a class="btn mini" href="' + esc(issueUrl()) + '" target="_blank" rel="noopener">去 GitHub 提</a>'
+    + '</span>');
+  el.innerHTML = rows.join('');
+  const errText = '【反馈失败】' + msg + (r && r.hint ? '\n处理建议：' + r.hint : '') + (code ? '\n错误码：' + code : '');
+  for (const b of el.querySelectorAll('[data-act]')) {
+    b.onclick = async () => {
+      if (b.dataset.act === 'copy') { await copyText(errText + '\n\n' + ($('fb-diag') ? $('fb-diag').value : '')); toast('错误详情已复制'); }
+      else { await saveFeedbackFile(); }
+    };
+  }
+}
+
+function issueUrl() {
+  const repo = (S.self && S.self.repo) || (S.updateSelf && S.updateSelf.repo) || 'lx9310/tela-ui';
+  return 'https://github.com/' + repo + '/issues/new';
 }
 
 async function mailFeedback(title, text) {

@@ -85,170 +85,171 @@
     <div class="render-grid">
       <div class="panel form-panel">
         <div class="form-scroll">
-        <div class="field">
-                    <div class="segmented centered" id="modes">
-            <button data-mode="t2v" class="on">文生视频</button>
-            <button data-mode="i2v">图生视频</button>
-            <button data-mode="ref2va">参考图</button>
-            <button data-mode="refv2v">参考视频</button>
-            <button data-mode="still">生成图像</button>
+          <div class="sec sec-mode">
+            <div class="segmented centered" id="modes">
+              <button data-mode="t2v" class="on">文生视频</button>
+              <button data-mode="i2v">图生视频</button>
+              <button data-mode="ref2va">参考图</button>
+              <button data-mode="refv2v">参考视频</button>
+              <button data-mode="still">生成图像</button>
+            </div>
+            <div class="hint hidden" id="mode-note"></div>
           </div>
-          <div class="hint hidden" id="mode-note"></div>
-        </div>
 
-        <div class="field">
-          <label>加速方案</label>
-          <div class="chips engines" id="engines"></div>
-          <div class="hint warnline hidden" id="engNote"></div>
-        </div>
-
-        <div class="hidden">
-          <select id="checkpoint"></select>
-          <select id="quantDit">
-            <option value="">自动</option>
-            <option value="w4a8">w4a8 (INT4 推荐)</option>
-            <option value="int8">int8</option>
-            <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
-            <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <div class="lblrow"><label>提示词 <span class="hint" id="prompt-hint">描述主体、动作、镜头、光线、风格</span></label><button class="btn mini ghost" id="btn-polish" title="把一句话扩写成 MiniMax-H3 官方六段式">六段式</button></div>
-          <textarea id="prompt" rows="4" placeholder="例如：一个女孩站在雨后的东京街头，霓虹灯反射在积水里，手持镜头缓慢推进，电影感"></textarea>
-        </div>
-
-        <div class="field collapsible" id="neg-wrap">
-          <label>负向提示词 <span class="hint">仅 cfg &gt; 1 生效</span></label>
-          <input id="negative" type="text" placeholder="blurry, low quality, watermark">
-        </div>
-
-        <div class="field">
-          <label>画面比例</label>
-          <div class="chips" id="ratios"></div>
-        </div>
-
-        <div class="grid4 tight">
-          <div class="field">
-            <label>分辨率</label>
-            <select id="tier"></select>
-            <div class="hint" id="sizeHint"></div>
+          <div class="hidden">
+            <select id="checkpoint"></select>
+            <select id="quantDit">
+              <option value="">自动</option>
+              <option value="w4a8">w4a8 (INT4 推荐)</option>
+              <option value="int8">int8</option>
+              <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
+              <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
+            </select>
           </div>
-          <div class="field">
-            <label>时长（秒）</label>
-            <input id="seconds" type="number" value="3" min="1" max="30" step="1">
+
+          <div class="sec sec-prompt">
+            <div class="lblrow">
+              <label>提示词 <span class="hint" id="prompt-hint">描述主体、动作、镜头、光线、风格</span></label>
+              <button class="btn mini ghost" id="btn-polish" title="把一句话扩写成 MiniMax-H3 六段式">六段式</button>
+            </div>
+            <textarea id="prompt" rows="5" placeholder="例如：一个女孩站在雨后的东京街头，霓虹灯反射在积水里，手持镜头缓慢推进，电影感"></textarea>
+            <div class="prompt-foot"><span class="hint" id="prompt-foot"></span></div>
+          </div>
+
+          <div class="sec sec-refs" id="refs-wrap">
+            <div class="lblrow"><label id="refsLabel">参考素材</label></div>
+            <div class="slots" id="slots"></div>
+            <select id="refKind" class="hidden">
+              <option value="ref">参考</option>
+              <option value="first">首帧</option>
+              <option value="last">尾帧</option>
+              <option value="canvas">画布</option>
+              <option value="mask">遮罩</option>
+            </select>
+            <input type="file" id="fileInput" class="hidden" multiple>
+          </div>
+
+          <div class="sec sec-canvas">
+            <span class="cap">画面比例</span><div class="chips ratios" id="ratios"></div>
+            <div class="canvas-row">
+              <div class="field grow">
+                <span class="cap">分辨率</span>
+                <select id="tier"></select>
+                <div class="hint" id="sizeHint"></div>
+              </div>
+              <div class="numgroup">
+                <label class="num" id="num-seconds"><span>时长 秒</span><input id="seconds" type="number" value="3" min="1" max="30" step="1"></label>
+                <label class="num" id="num-steps"><span>步数</span><input id="steps" type="number" value="8" min="1" max="60"></label>
+                <label class="num" id="num-seed"><span>种子</span>
+                  <span class="inline"><input id="seed" type="number" value="-1"><button class="btn icon" id="btn-dice" title="随机种子">🎲</button></span>
+                </label>
+              </div>
+            </div>
             <div class="hint" id="secHint">= 73 帧 · 3.04 秒</div>
           </div>
-          <div class="field">
-            <label>步数</label>
-            <input id="steps" type="number" value="8" min="1" max="60">
+
+          <div class="sec sec-recipe">
+            <button class="recipe-sum" id="recipe-toggle" type="button">
+              <span class="rlabel">配方</span>
+              <span class="rtext" id="recipe-sum">加载中…</span>
+              <span class="chev">▾</span>
+            </button>
+            <div class="recipe-body hidden" id="recipe-body">
+              <div class="chips engines" id="engines"></div>
+              <div class="hint warnline hidden" id="engNote"></div>
+              <div class="grid2">
+                <div class="field" id="row-cfg">
+                  <label>CFG</label>
+                  <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
+                  <div class="hint" id="cfgHint"></div>
+                </div>
+                <div class="field" id="row-audio">
+                  <label>音频</label>
+                  <select id="audio">
+                    <option value="generate">对白 / 音效</option>
+                    <option value="forced">沿用原音轨</option>
+                    <option value="none">静音</option>
+                  </select>
+                  <div class="hint" id="audioHint"></div>
+                </div>
+              </div>
+              <div class="grid2">
+                <div class="field">
+                  <label>采样器</label>
+                  <select id="sampler">
+                    <option value="euler">euler</option>
+                    <option value="lcm">lcm</option>
+                    <option value="piflow">piflow</option>
+                    <option value="res_multistep">res_multistep</option>
+                    <option value="er_sde">er_sde</option>
+                    <option value="euler_ancestral">euler_ancestral</option>
+                    <option value="dpmpp_2m">dpmpp_2m</option>
+                    <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+                    <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
+                  </select>
+                  <div class="hint" id="samplerHint"></div>
+                </div>
+                <div class="field">
+                  <label>Shift</label>
+                  <input id="shift" type="text" placeholder="12/3">
+                </div>
+              </div>
+              <label class="chk"><input type="checkbox" id="audioNorm" checked> 音频标准化到 -16 LUFS（引擎原样输出常有爆音，建议开）</label>
+            </div>
           </div>
-          <div class="field">
-            <label>种子</label>
+
+          <div class="sec sec-lora">
+            <div class="lblrow">
+              <label>LoRA <span class="hint">INT4 权重自动使用 :branch</span>
+                <button class="btn mini hidden" id="btn-lora-turbo">一键 8 步</button>
+              </label>
+            </div>
             <div class="inline">
-              <input id="seed" type="number" value="-1">
-              <button class="btn icon" id="btn-dice" title="随机种子">🎲</button>
+              <select id="loraPick"></select>
+              <input id="loraStrength" type="number" value="1" min="0" max="4" step="0.05" title="强度" style="width:78px">
+              <button class="btn" id="btn-lora-add">添加</button>
             </div>
+            <div class="chips" id="loraChips"></div>
+            <div class="hint warnline hidden" id="loraWarn"></div>
           </div>
-        </div>
 
-        <div class="grid2">
-          <div class="field" id="row-cfg">
-            <label>CFG</label>
-            <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
-            <div class="hint" id="cfgHint"></div>
-          </div>
-          <div class="field" id="row-audio">
-            <label>音频</label>
-            <select id="audio">
-              <option value="generate">对白 / 音效</option>
-              <option value="forced">沿用原音轨</option>
-              <option value="none">静音</option>
-            </select>
-            <div class="hint" id="audioHint"></div>
-          </div>
-        </div>
-
-        <div class="field">
-          <label>LoRA
-            <span class="hint">INT4 权重自动使用 :branch</span>
-            <button class="btn mini hidden" id="btn-lora-turbo">一键 8 步</button>
-          </label>
-          <div class="inline">
-            <select id="loraPick"></select>
-            <input id="loraStrength" type="number" value="1" min="0" max="4" step="0.05" title="强度" style="width:78px">
-            <button class="btn" id="btn-lora-add">添加</button>
-          </div>
-          <div class="chips" id="loraChips"></div>
-          <div class="hint warnline hidden" id="loraWarn"></div>
-        </div>
-
-        <div class="field" id="refs-wrap">
-          <label id="refsLabel">参考素材</label>
-          <div class="slots" id="slots"></div>
-          <select id="refKind" class="hidden">
-            <option value="ref">参考</option>
-            <option value="first">首帧</option>
-            <option value="last">尾帧</option>
-            <option value="canvas">画布</option>
-            <option value="mask">遮罩</option>
-          </select>
-          <input type="file" id="fileInput" class="hidden" multiple>
-        </div>
-
-        <details class="adv">
-          <summary>高级选项</summary>
-          <div class="grid2">
-            <div class="field"><label>采样器</label>
-              <select id="sampler">
-                <option value="euler">euler</option>
-                <option value="lcm">lcm</option>
-                <option value="piflow">piflow</option>
-                <option value="res_multistep">res_multistep</option>
-                <option value="er_sde">er_sde</option>
-                <option value="euler_ancestral">euler_ancestral</option>
-                <option value="dpmpp_2m">dpmpp_2m</option>
-                <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
-                <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
-              </select>
-              <div class="hint" id="samplerHint"></div>
+          <details class="adv" id="adv">
+            <summary>高级选项 <span class="sum-badge hidden" id="adv-badge">含负向提示词</span></summary>
+            <div class="field collapsible" id="neg-wrap">
+              <label>负向提示词 <span class="hint">仅 cfg &gt; 1 生效</span></label>
+              <input id="negative" type="text" placeholder="blurry, low quality, watermark">
             </div>
-            <div class="field"><label>Shift</label>
-              <input id="shift" type="text" placeholder="12/3">
+            <div class="grid4">
+              <div class="field"><label>显存预算</label>
+                <select id="vram"><option value="">自动</option><option>6gb</option><option>8gb</option><option>12gb</option><option>16gb</option><option>24gb</option></select>
+              </div>
+              <div class="field"><label>GPU 占用上限</label>
+                <select id="gpuLimit"><option value="">自动</option><option value="10">10%</option><option value="30">30%</option><option value="50">50%</option><option value="70">70%</option><option value="90">90%</option><option value="off">不限</option></select>
+              </div>
+              <div class="field"><label>CUDA Graph</label>
+                <select id="cudaGraph"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
+              </div>
+              <div class="field"><label>CRF</label><input id="crf" type="number" value="16" min="0" max="51"></div>
+              <div class="field"><label>像素格式</label>
+                <select id="pixFmt"><option value="">默认</option><option value="yuv420p">yuv420p</option><option value="yuv444p">yuv444p</option></select>
+              </div>
+              <div class="field"><label>QKV 分块</label>
+                <select id="qkvChunk"><option value="">自动</option><option value="off">关</option><option value="4096">4096</option><option value="8192">8192</option></select>
+              </div>
+              <div class="field"><label>窗口帧数</label><input id="windowFrames" type="number" placeholder="自动"></div>
+              <div class="field"><label>窗口重叠</label><input id="windowOverlap" type="number" placeholder="自动"></div>
+              <div class="field"><label>窗口融合</label>
+                <select id="windowBlend"><option value="">默认</option><option value="average">average</option><option value="pin">pin</option><option value="warmup">warmup</option></select>
+              </div>
+              <div class="field"><label>参考 token</label>
+                <select id="refTokens"><option value="">full</option><option value="codec">codec</option><option value="pcrg">pcrg</option></select>
+              </div>
+              <div class="field"><label>实时预览</label>
+                <select id="preview"><option value="off">关</option><option value="on">开</option></select>
+              </div>
+              <div class="field"><label>输出文件名</label><input id="outName" type="text" placeholder="留空自动命名"></div>
             </div>
-          </div>
-          <label class="chk"><input type="checkbox" id="audioNorm" checked> 音频标准化到 -16 LUFS（引擎原样输出常有爆音，建议开）</label>
-          <div class="grid4">
-            <div class="field"><label>显存预算</label>
-              <select id="vram"><option value="">自动</option><option>6gb</option><option>8gb</option><option>12gb</option><option>16gb</option><option>24gb</option></select>
-            </div>
-            <div class="field"><label>GPU 占用上限</label>
-              <select id="gpuLimit"><option value="">自动</option><option value="10">10%</option><option value="30">30%</option><option value="50">50%</option><option value="70">70%</option><option value="90">90%</option><option value="off">不限</option></select>
-            </div>
-            <div class="field"><label>CUDA Graph</label>
-              <select id="cudaGraph"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
-            </div>
-            <div class="field"><label>CRF</label><input id="crf" type="number" value="16" min="0" max="51"></div>
-            <div class="field"><label>像素格式</label>
-              <select id="pixFmt"><option value="">默认</option><option value="yuv420p">yuv420p</option><option value="yuv444p">yuv444p</option></select>
-            </div>
-            <div class="field"><label>QKV 分块</label>
-              <select id="qkvChunk"><option value="">自动</option><option value="off">关</option><option value="4096">4096</option><option value="8192">8192</option></select>
-            </div>
-            <div class="field"><label>窗口帧数</label><input id="windowFrames" type="number" placeholder="自动"></div>
-            <div class="field"><label>窗口重叠</label><input id="windowOverlap" type="number" placeholder="自动"></div>
-            <div class="field"><label>窗口融合</label>
-              <select id="windowBlend"><option value="">默认</option><option value="average">average</option><option value="pin">pin</option><option value="warmup">warmup</option></select>
-            </div>
-            <div class="field"><label>参考 token</label>
-              <select id="refTokens"><option value="">full</option><option value="codec">codec</option><option value="pcrg">pcrg</option></select>
-            </div>
-            <div class="field"><label>实时预览</label>
-              <select id="preview"><option value="off">关</option><option value="on">开</option></select>
-            </div>
-            <div class="field"><label>输出文件名</label><input id="outName" type="text" placeholder="留空自动命名"></div>
-          </div>
-        </details>
+          </details>
 
         </div>
         <div class="runbar">
@@ -257,8 +258,6 @@
           <span class="hint" id="run-hint"></span>
         </div>
       </div>
-
-      <div class="right-col">
       <div class="panel out-panel">
         <div class="jobhead">
           <div class="stage" id="job-stage">空闲</div>
@@ -435,6 +434,7 @@
         <div class="fb-hint" id="fb-relay-status"></div>
       </details>
       <div class="fb-hint" id="fb-hint"></div>
+      <div class="fb-status hidden" id="fb-status"></div>
     </div>
     <div class="modal-foot">
       <button class="btn ghost" id="fb-save">存成文件</button>
@@ -468,6 +468,14 @@
         </div>
       </div>
       <div class="fb-hint">数据目录放着配置、缩略图缓存与手动指定的模型目录。</div>
+      <div class="field">
+        <label>反馈通道</label>
+        <div class="btnrow">
+          <span class="fb-hint" id="set-relay-state">检查中…</span>
+          <button class="btn mini" id="set-relay-test">测试</button>
+        </div>
+        <div class="fb-status hidden" id="set-relay-result"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -488,7 +496,7 @@
 <!-- 六段式提示词助手 -->
 <div class="modal hidden" id="pp-modal">
   <div class="modal-box">
-    <div class="modal-head"><b>六段式提示词助手</b><button class="btn mini ghost" id="pp-close">关闭</button></div>
+    <div class="modal-head"><b id="pp-title">六段式提示词助手</b><button class="btn mini ghost" id="pp-close">关闭</button></div>
     <div class="modal-body">
       <label class="lbl">一句话描述你想拍的东西</label>
       <textarea id="pp-brief" rows="3" placeholder="例：一个女孩在雨后的东京街头走着，霓虹倒映在积水里"></textarea>
