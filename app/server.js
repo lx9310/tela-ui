@@ -180,8 +180,15 @@ async function probeRelay() {
     const j = JSON.parse(issues.text);
     return { ok: true, configured: true, repo: relay.repo, readable: Array.isArray(j), openIssues: Array.isArray(j) ? j.length : 0 };
   } catch (e) {
-    return { ok: false, configured: true, repo: relay.repo, code: 'network', message: '连不上 api.github.com：' + e.message, hint: '检查网络或代理；公司网络可能屏蔽了 GitHub API。' };
+    return { ok: false, configured: true, repo: relay.repo, code: 'network', message: '连不上 api.github.com：' + e.message + causeOf(e), hint: '检查网络或代理；公司网络可能屏蔽了 GitHub API。' };
   }
+}
+
+// undici hides the real reason in err.cause (ECONNRESET / ENOTFOUND / bad certificate).
+function causeOf(e) {
+  const c = e && e.cause;
+  const code = c && (c.code || c.errno);
+  return code ? '（' + code + '）' : '';
 }
 
 const RELAY_SENT = [];
@@ -192,16 +199,24 @@ async function postIssue(title, body) {
   const now = Date.now();
   while (RELAY_SENT.length && now - RELAY_SENT[0] > 3600 * 1000) RELAY_SENT.shift();
   if (RELAY_SENT.length >= 20) { const e = new Error('这台机器一小时内提交太多（上限 20 条），稍后再试'); e.status = 429; throw e; }
-  const r = await fetch('https://api.github.com/repos/' + relay.repo + '/issues', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + relay.token,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-      'User-Agent': 'tela-ui',
-    },
-    body: JSON.stringify({ title: String(title).slice(0, 200), body: String(body).slice(0, 20000), labels: ['feedback'] }),
-  });
+  let r;
+  try {
+    r = await fetch('https://api.github.com/repos/' + relay.repo + '/issues', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + relay.token,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'User-Agent': 'tela-ui',
+      },
+      body: JSON.stringify({ title: String(title).slice(0, 200), body: String(body).slice(0, 20000), labels: ['feedback'] }),
+    });
+  } catch (err) {
+    const e = new Error('连不上 api.github.com：' + err.message + causeOf(err));
+    e.status = 502; e.code = 'network';
+    e.hint = '检查网络或代理；公司网络可能屏蔽了 GitHub API。';
+    throw e;
+  }
   const txt = await r.text();
   if (!r.ok) {
     const info = relayFailure(r.status, txt);

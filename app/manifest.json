@@ -1,15 +1,14 @@
 {
-    "version":  "1.4.5",
+    "version":  "1.4.6",
     "released":  "2026-12-11",
     "notes":  [
-                  "桌面包内置反馈通道：朋友点「发送反馈」直接变成 Issue，不用再复制粘贴",
-                  "没有配置通道时，弹窗里会留下常驻提示块（带复制/存文件按钮），不再是转瞬即逝的 toast",
-                  "作者专用的 token 输入框只在地址加 ?setup=1 时出现"
+                  "反馈提交失败时显示底层原因（ECONNRESET / ENOTFOUND 之类），不再只有一句 fetch failed",
+                  "反馈通道的网断/代理问题给出具体处理建议"
               ],
-    "generatedAt":  "2026-12-11 22:07:05",
+    "generatedAt":  "2026-12-11 22:10:34",
     "files":  {
                   "app.js":  "e0502f3a1333967c02eb9fb354ed9e9ac7aa8c046f3788cb1c2e731e9814aaa3",
-                  "server.js":  "1c5e01e919cb07eb76b9a6d198d64bef996f5ffca305e43661d17d8a6dd607d6",
+                  "server.js":  "a7b0bea614bf6a9b1bb619cd91cc524e33457ac930354bf20efe795b811e6995",
                   "index.html":  "9880597549433893dcfff65e496f9d8f64073577c7fea21c46d9bf7b589baf5b",
                   "app.css":  "f9b2914d0db9386d6c842f25dff3e86737960f9f4e2377a28cf4b141ee8057cb"
               }
