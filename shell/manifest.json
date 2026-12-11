@@ -1,0 +1,20 @@
+{
+    "version":  "1.0.0",
+    "files":  [
+                  {
+                      "path":  "main.js",
+                      "size":  7038,
+                      "sha256":  "e2cd1af9bd38a34231e27606c55ade73720a0f115aa22db13edc4ca7d8d52b60"
+                  },
+                  {
+                      "path":  "preload.js",
+                      "size":  755,
+                      "sha256":  "56304ed43666d339993a679c74a0b6071f7140c67d082fbe6a4ebca4efb93969"
+                  },
+                  {
+                      "path":  "package.json",
+                      "size":  204,
+                      "sha256":  "017b95e1b1971d254f97b5a73473ba8f7381c32c000b9fdd42fc6007c35188a8"
+                  }
+              ]
+}

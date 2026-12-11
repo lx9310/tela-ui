@@ -240,6 +240,7 @@ function applySelfUpdate(su) {
   const src = document.getElementById('self-source');
   if (src) src.textContent = su && su.configured ? '更新源 · ' + (su.repo || '') + '@' + (su.branch || 'main') : '更新源未配置';
   S.self = su;
+  renderShell(st.shell);
   const el = $('self-version');
   const note = $('self-note');
   if (el) el.textContent = '界面 v' + (su.version || '0.0.0');
@@ -257,6 +258,53 @@ function applySelfUpdate(su) {
   }
 }
 
+// Shell (Tela.exe) update row. Zip users must never need to re-download the
+// whole bundle for a window-control tweak, so the shell patches its own
+// main.js/preload.js/package.json and then relaunches itself.
+function renderShell(sh) {
+  const el = $('shell-version');
+  const note = $('shell-note');
+  const row = $('shell-row');
+  if (!el || !note || !row) return;
+  S.shell = sh || {};
+  if (!sh || !sh.available) {
+    row.classList.add('hidden');
+    return;
+  }
+  row.classList.remove('hidden');
+  el.textContent = '外壳 v' + (sh.version || '—');
+  if (sh.error) { note.className = 'hint warn'; note.textContent = sh.error; return; }
+  if (sh.updateAvailable) {
+    note.className = 'hint ok';
+    note.textContent = '外壳有新版本 v' + sh.latest + '，点「更新外壳」后会自动重启。';
+  } else {
+    note.className = 'hint';
+    note.textContent = '外壳已是最新（' + (sh.version || '—') + '）';
+  }
+}
+
+async function shellAction(action) {
+  clearLog('upd-log');
+  appendLog('upd-log', '$ ' + (action === 'check' ? '检查外壳更新' : '更新外壳') + ' …');
+  try {
+    const r = await api('/api/shell-update', { method: 'POST', body: JSON.stringify({ action }) });
+    if (r.error) { appendLog('upd-log', '× ' + r.error); toast(r.error, true); return; }
+    if (action === 'check') {
+      appendLog('upd-log', (r.available ? '有新版本 v' + r.latest + '（当前 v' + (r.current || '?') + '）' : '已是最新 v' + (r.current || r.latest)));
+      renderShell(Object.assign({}, S.shell, { updateAvailable: r.available, latest: r.latest, version: r.current || S.shell.version }));
+      toast(r.available ? '外壳有新版本 v' + r.latest : '外壳已是最新');
+      return;
+    }
+    appendLog('upd-log', '已更新 ' + (r.written || []).length + ' 个文件 → v' + r.latest);
+    renderShell(Object.assign({}, S.shell, { updateAvailable: false, latest: r.latest, version: r.latest }));
+    const btn = $('btn-shell-restart');
+    if (btn) btn.classList.remove('hidden');
+    toast('外壳已更新，点「重启界面」生效');
+  } catch (e) {
+    appendLog('upd-log', '× ' + e.message);
+    toast(e.message, true);
+  }
+}
 function fillModels(m) {
   // checkpoint select, grouped
   const sel = $('checkpoint');
@@ -1980,6 +2028,14 @@ try {
     startUpdate('run');
   };
   // self update (this UI's own source)
+  if ($('btn-shell-check')) $('btn-shell-check').onclick = () => shellAction('check');
+  if ($('btn-shell-update')) $('btn-shell-update').onclick = () => shellAction('apply');
+  if ($('btn-shell-restart')) {
+    $('btn-shell-restart').onclick = () => {
+      if (window.telaShell && window.telaShell.relaunch) window.telaShell.relaunch();
+      else toast('浏览器里没有外壳可重启', true);
+    };
+  }
   $('btn-self-check').onclick = () => pollUiUpdate(false);
   $('btn-self-update').onclick = () => selfUpdate('apply');
   $('btn-feedback').onclick = openFeedback;

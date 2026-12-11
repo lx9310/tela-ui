@@ -1389,15 +1389,16 @@ async function resolveHead(me) {
   return sha;
 }
 
-function updateUrls(me, name, sha) {
-  if (me.source) return [me.source];
+function updateUrls(me, name, sha, prefix) {
+  const dir = prefix || 'app';
+  if (me.source) return [path.join(me.source, dir, name)];
   const ref = sha || me.branch;
-  const raw = 'https://raw.githubusercontent.com/' + me.repo + '/' + ref + '/app/' + name;
+  const raw = 'https://raw.githubusercontent.com/' + me.repo + '/' + ref + '/' + dir + '/' + name;
   const list = [raw];
   if (me.branch) {
-    list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + ref + '/app/' + name);
-    list.push('https://raw.githack.com/' + me.repo + '/' + ref + '/app/' + name);
-    list.push('https://raw.gitmirror.com/' + me.repo + '/' + ref + '/app/' + name);
+    list.push('https://cdn.jsdelivr.net/gh/' + me.repo + '@' + ref + '/' + dir + '/' + name);
+    list.push('https://raw.githack.com/' + me.repo + '/' + ref + '/' + dir + '/' + name);
+    list.push('https://raw.gitmirror.com/' + me.repo + '/' + ref + '/' + dir + '/' + name);
     // Plain-HTTP relay mirrors: last resort for networks where TLS to the CDNs
     // above is blocked. They re-serve the same raw bytes.
     list.push('https://gh-proxy.com/' + raw);
@@ -1472,6 +1473,64 @@ async function readManifest(me) {
   return list[0];
 }
 
+// ---------------------------------------------------------------- shell update
+// The zip build ships Tela.exe + node; those cannot patch themselves, but the
+// shell is just main.js/preload.js/package.json inside resources\app, so a small
+// manifest is enough to keep a zip user current without re-downloading 100 MB.
+const SHELL_DIR = (() => {
+  if (!process.versions || !process.versions.electron) return '';
+  const d = path.join(path.dirname(process.execPath), 'resources', 'app');
+  return isFile(path.join(d, 'main.js')) ? d : '';
+})();
+
+function shellState() {
+  if (!SHELL_DIR) return { available: false, version: '', reason: '在浏览器里运行，没有外壳' };
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(SHELL_DIR, 'version.json'), 'utf8')).version || '';
+    return { available: true, version: v, dir: SHELL_DIR };
+  } catch (_) { return { available: true, version: '', dir: SHELL_DIR }; }
+}
+
+async function shellManifest(me) {
+  const sha = await resolveHead(me);
+  const urls = updateUrls(me, 'manifest.json', sha, 'shell');
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      const txt = await fetchText(url, 9000);
+      const j = JSON.parse(txt);
+      if (j && j.version) return { manifest: j, sha };
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('拿不到外壳清单');
+}
+
+async function shellUpdate(body) {
+  const me = { repo: CONFIG.updateRepo || readSelf().repo || '', branch: CONFIG.updateBranch || readSelf().branch || 'main', source: CONFIG.updateSource || '' };
+  const st = shellState();
+  if (!st.available) throw new Error(st.reason || '没有外壳');
+  const { manifest, sha } = await shellManifest(me);
+  const latest = String(manifest.version || '');
+  const fresh = cmpVersion(latest, st.version) > 0;
+  if (body.action === 'check' || !fresh) {
+    return { ok: true, current: st.version, latest, available: fresh, files: (manifest.files || []).length };
+  }
+  const written = [];
+  for (const f of manifest.files || []) {
+    const rel = String(f.path || '');
+    if (!rel || rel.includes('..')) throw new Error('清单里有非法路径：' + rel);
+    const buf = await fetchEntry(me, rel.replace(/\\/g, '/'), f.sha256);
+    const dest = path.join(SHELL_DIR, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const tmp = dest + '.new';
+    fs.writeFileSync(tmp, buf);
+    fs.rmSync(dest, { force: true });
+    fs.renameSync(tmp, dest);
+    written.push(rel);
+  }
+  fs.writeFileSync(path.join(SHELL_DIR, 'version.json'), JSON.stringify({ version: latest }), 'utf8');
+  return { ok: true, current: latest, latest, available: false, written, restart: true, sha };
+}
 async function fetchEntry(me, name, sha) {
   if (me.source) {
     const buf = fs.readFileSync(path.join(me.source, name));
@@ -1831,6 +1890,7 @@ const server = http.createServer(async (req, res) => {
         modes: modesSnapshot(),
         env: envSnapshot(),
         selfUpdate: selfUpdateState(),
+    shell: shellState(),
       llm: CONFIG.llm ? { baseUrl: CONFIG.llm.baseUrl || '', model: CONFIG.llm.model || '' } : null,
         outputs: outputsSnapshot().slice(0, 200),
         job: snapJob(),
@@ -1906,6 +1966,15 @@ const server = http.createServer(async (req, res) => {
       resolveEnv();
       broadcastState();
       return json(res, 200, { env: envSnapshot(), models: modelsSnapshot(), modes: modesSnapshot() });
+    }
+
+    if (p === '/api/shell-update' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        return json(res, 200, await shellUpdate(body));
+      } catch (e) {
+        return json(res, 400, { error: String(e.message || e) });
+      }
     }
 
     if (p === '/api/self-update' && req.method === 'POST') {
