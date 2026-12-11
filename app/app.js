@@ -2498,6 +2498,10 @@ async function loadRelay() {
     : '通道未配置：用户点「发送给作者」只会打开邮箱。填一个 fine-grained token（Issues 读写）并保存即可。';
   const main = $('fb-mail');
   if (main) main.textContent = RELAY.configured ? '直接提交' : '发送给作者';
+  // Never force the author box open: `?setup=1` is the only way in for a
+  // configured build, and a plain reload must not undo that.
+  const setup = $('fb-setup');
+  if (setup && RELAY.configured) setup.classList.add('hidden');
   return RELAY;
 }
 
@@ -2589,9 +2593,40 @@ function issueUrl() {
   return 'https://github.com/' + repo + '/issues/new';
 }
 
+function paintMailFallback(copied, mailed) {
+  const el = $('fb-status');
+  if (!el) return;
+  el.classList.remove('hidden', 'ok', 'bad', 'info');
+  el.classList.add(copied ? 'info' : 'bad');
+  const rows = [];
+  rows.push('<b>' + (copied ? '✓ 已准备好，发给作者就行' : '✗ 没能写入剪贴板') + '</b>');
+  if (RELAY.configured) {
+    rows.push('<span>这条反馈没有直接提交成功，内容已经复制好了，粘到微信 / QQ 发给作者即可。</span>');
+  } else {
+    rows.push('<span>这个版本没有配置自动提交通道，点「发送给作者」＝把内容复制好，再发给作者。</span>');
+  }
+  if (mailed) rows.push('<span class="mut">已尝试打开邮箱客户端；没弹出就直接用剪贴板里的内容。</span>');
+  rows.push('<span class="fb-actions">'
+    + '<button class="btn mini" data-act="copy">复制全部</button>'
+    + '<button class="btn mini" data-act="file">存成文件</button>'
+    + '</span>');
+  el.innerHTML = rows.join('');
+  for (const b of el.querySelectorAll('[data-act]')) {
+    b.onclick = async () => {
+      const title = ($('fb-title') || {}).value || 'Tela 反馈';
+      const body = ($('fb-body') || {}).value || '';
+      const diag = ($('fb-diag') || {}).value || '';
+      const all = '【' + title + '】\n\n' + body + '\n\n---\n### 环境\n' + diag;
+      if (b.dataset.act === 'copy') { await copyText(all); toast('已复制'); }
+      else { await saveFeedbackFile(); }
+    };
+  }
+}
+
 async function mailFeedback(title, text) {
   const mail = feedbackContact();
   const copied = await copyText('【' + title + '】\n\n' + text);
+  paintMailFallback(copied, !!mail);
   if (!mail) {
     toast(copied ? '内容已复制，粘贴发给作者即可' : '没能写入剪贴板，请手动全选复制', !copied);
     return;

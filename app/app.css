@@ -1708,3 +1708,5 @@ main { flex: 1 1 auto; min-width: 0; }
 /* the textarea itself should absorb the slack, not the section box */
 .sec-prompt { flex: 1 1 auto; min-height: 152px; }
 .sec-prompt #prompt { flex: 1 1 auto; min-height: 104px; height: auto; }
+.fb-status.info { background: rgba(124, 92, 255, .1); border-color: rgba(124, 92, 255, .3); color: var(--text); }
+[data-theme="dark"] .fb-status.info { background: rgba(124, 92, 255, .16); border-color: rgba(124, 92, 255, .38); }
