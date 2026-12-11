@@ -1,15 +1,15 @@
 {
-    "version":  "1.3.2",
+    "version":  "1.3.3",
     "released":  "2026-12-11",
     "notes":  [
-                  "新增「外壳更新」：zip 用户不用再整包重下，外壳（main.js/preload.js/package.json）可在线替换后一键重启",
-                  "桌面版资源改为未打包目录（resources\\app），升级只改动这几个文件，Electron 本体不动",
-                  "升级页新增外壳版本行与「重启界面」按钮"
+                  "修：桌面壳被当成引擎，顶栏把 Node 版本（v20.18.1）当成引擎版本显示",
+                  "引擎缺失时明确显示「未安装引擎」，不再显示问号",
+                  "外壳更新通道打通：检查 → 下载校验 → 就地替换 → 重启，全程不需要重下 100 MB"
               ],
-    "generatedAt":  "2026-12-11 09:23:24",
+    "generatedAt":  "2026-12-11 09:28:48",
     "files":  {
-                  "app.js":  "aa50593ebefa6599958790ff62279124404a96a5a0db938fbc512bd3d93c561c",
-                  "server.js":  "8885bbdc71dac1999340ab72187ff3fa6d0ac19e91670f2f6d92fcb6de139819",
+                  "app.js":  "78a8d66c3a68deea60830270c207953d52b6b6386a5ec5bf2fb91f2758f2b546",
+                  "server.js":  "64837f8b1e901a7439c2ba9c6438acbd78ae8acff1d0089ddf553d0d5b93c341",
                   "index.html":  "2aee3945ae6b913e0cfd076d992363d44515eebbdf34f5d51d8bfa8bf614396c",
                   "app.css":  "38ba39080eedeb04b87382c32b779bf60f87c4f320b28f6d5fc22e77ff782f7c"
               }

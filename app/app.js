@@ -112,11 +112,11 @@ async function loadState() {
   S.env = st.env || {};
   S.outputs = st.outputs || [];
   S.job = st.job;
-  $('badge-version').textContent = 'v' + st.version;
+  $('badge-version').textContent = st.version ? 'v' + st.version : '未安装引擎';
   $('badge-version').className = 'st ok';
   const totalOut = S.outputs.reduce((a, b) => a + (b.size || 0), 0);
   $('badge-disk').textContent = '产物 ' + S.outputs.length + ' 个 · ' + fmtBytes(totalOut);
-  $('upd-current').textContent = 'v' + st.version;
+  $('upd-current').textContent = st.version ? 'v' + st.version : '未找到引擎';
 
   applyEnv(st.env || {});
   applyModes(S.modes);

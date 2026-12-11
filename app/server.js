@@ -224,6 +224,20 @@ function findBuiltExe(root) {
   return null;
 }
 
+// Windows filenames are case-insensitive, so the desktop shell's own Tela.exe
+// answers a "tela.exe" lookup — and with ELECTRON_RUN_AS_NODE it even replies to
+// `--version` with the node version. Never treat ourselves as the engine.
+function isOurOwnExe(p) {
+  try {
+    if (!p) return false;
+    const a = path.resolve(p).toLowerCase();
+    if (a === path.resolve(process.execPath).toLowerCase()) return true;
+    const own = path.basename(process.execPath).toLowerCase();
+    if (own === 'tela.exe' && process.versions && process.versions.electron) return true;
+  } catch (_) {}
+  return false;
+}
+
 function findTelaExe(root) {
   if (!root) return null;
   // People unpack the release zip anywhere: sometimes as runtime/current,
@@ -233,12 +247,12 @@ function findTelaExe(root) {
     path.join(root, 'tela.exe'),
     path.join(root, 'runtime', 'current', 'bin', 'tela.exe'),
   ];
-  for (const p of direct) if (isFile(p)) return p;
+  for (const p of direct) if (isFile(p) && !isOurOwnExe(p)) return p;
   // A source checkout keeps its binary under build/ instead of bin/.
   const built = findBuiltExe(root);
   if (built) return built;
   // "…\bin\tela.exe" was itself picked: use the parent as the root.
-  if (path.basename(root).toLowerCase() === 'bin' && isFile(path.join(root, 'tela.exe'))) {
+  if (path.basename(root).toLowerCase() === 'bin' && isFile(path.join(root, 'tela.exe')) && !isOurOwnExe(path.join(root, 'tela.exe'))) {
     return path.join(root, 'tela.exe');
   }
   const vers = path.join(root, 'runtime', 'versions');
@@ -246,7 +260,7 @@ function findTelaExe(root) {
     const dirs = fs.readdirSync(vers).filter((n) => isDir(path.join(vers, n))).sort((a, b) => (newer(a, b) ? -1 : 1));
     for (const d of dirs) {
       const exe = path.join(vers, d, 'bin', 'tela.exe');
-      if (isFile(exe)) return exe;
+      if (isFile(exe) && !isOurOwnExe(exe)) return exe;
     }
   }
   // One level down, e.g. "tela-v0.5.18\bin\tela.exe" or "release\bin\tela.exe".
@@ -1486,12 +1500,17 @@ const SHELL_DIR = (() => {
 function shellState() {
   if (!SHELL_DIR) return { available: false, version: '', reason: '在浏览器里运行，没有外壳' };
   try {
-    const v = JSON.parse(fs.readFileSync(path.join(SHELL_DIR, 'version.json'), 'utf8')).version || '';
+    const v = JSON.parse(fs.readFileSync(path.join(SHELL_DIR, 'version.json'), 'utf8').replace(/^\uFEFF/, '')).version || '';
     return { available: true, version: v, dir: SHELL_DIR };
   } catch (_) { return { available: true, version: '', dir: SHELL_DIR }; }
 }
 
 async function shellManifest(me) {
+  if (me.source) {
+    const p = path.join(me.source, 'shell', 'manifest.json');
+    if (!isFile(p)) throw new Error('找不到 ' + p);
+    return { manifest: JSON.parse(fs.readFileSync(p, 'utf8')), sha: '' };
+  }
   const sha = await resolveHead(me);
   const urls = updateUrls(me, 'manifest.json', sha, 'shell');
   let lastErr = null;
@@ -1519,7 +1538,7 @@ async function shellUpdate(body) {
   for (const f of manifest.files || []) {
     const rel = String(f.path || '');
     if (!rel || rel.includes('..')) throw new Error('清单里有非法路径：' + rel);
-    const buf = await fetchEntry(me, rel.replace(/\\/g, '/'), f.sha256);
+    const buf = await fetchEntry(me, rel.replace(/\\\\/g, '/'), f.sha256, 'shell');
     const dest = path.join(SHELL_DIR, rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const tmp = dest + '.new';
@@ -1531,9 +1550,9 @@ async function shellUpdate(body) {
   fs.writeFileSync(path.join(SHELL_DIR, 'version.json'), JSON.stringify({ version: latest }), 'utf8');
   return { ok: true, current: latest, latest, available: false, written, restart: true, sha };
 }
-async function fetchEntry(me, name, sha) {
+async function fetchEntry(me, name, sha, prefix) {
   if (me.source) {
-    const buf = fs.readFileSync(path.join(me.source, name));
+    const buf = fs.readFileSync(path.join(me.source, prefix || 'app', name));
     const got = crypto.createHash('sha256').update(buf).digest('hex');
     if (sha && got !== sha) throw new Error(name + ' 校验失败');
     return buf;
