@@ -1395,11 +1395,14 @@ function showResult(file) {
   else if (kind === 'audio') media = '<audio controls src="' + url + '"></audio>';
   else media = '<video class="zoomable" controls playsinline preload="metadata" src="' + url + '"></video>';
   box.innerHTML = media + '<div class="actions">'
-    + (kind === 'image' ? '<span class="px" id="px-size" title="原图分辨率"></span><button class="btn mini" id="btn-1to1" title="放大到像素级细节（再点一次复位）">原始像素</button>' : '')
+    + (kind === 'image' ? '<button class="btn mini" id="btn-1to1" title="放大到像素级细节（再点一次复位）">原始像素</button>' : '')
     + '<button class="btn mini" id="btn-zoom-result">大图</button>'
     + '<a class="btn mini" href="' + url + '" download="' + esc(file.name) + '">下载</a>'
     + '<button class="btn mini" id="btn-open-out">打开目录</button>'
-    + '<button class="btn mini danger" id="btn-del-out">删除</button></div>';
+    + '<button class="btn mini danger" id="btn-del-out">删除</button></div>'
+    // The resolution badge stays outside .actions on purpose: that overlay fades
+    // in on hover, and "how big is this really" must be readable without aiming.
+    + (kind === 'image' ? '<span class="px" id="px-size" title="原图分辨率"></span>' : '');
   const mediaEl = trackMedia(box.querySelector('.zoomable, audio'));
   if (mediaEl) {
     mediaEl.draggable = false;
