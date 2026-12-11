@@ -1054,6 +1054,55 @@ function posterSpawn(full, dest) {
   });
 }
 
+
+// Grids render hundreds of tiles; a scaled JPEG per file keeps scrolling smooth
+// even when the outputs folder grows. Same serialised-spawn trick as posters.
+const THUMB_DIR = path.join(DATA_DIR, 'thumbs');
+const thumbBusy = new Map();
+let thumbChain = Promise.resolve();
+
+function thumbKey(full, w) {
+  const st = fs.statSync(full);
+  return crypto.createHash('sha1').update(full + '|' + st.size + '|' + Math.round(st.mtimeMs) + '|' + w).digest('hex').slice(0, 20) + '.jpg';
+}
+
+function thumbSpawn(full, dest, w) {
+  return new Promise((resolve) => {
+    try { fs.mkdirSync(THUMB_DIR, { recursive: true }); } catch (_) {}
+    const tmp = dest + '.' + process.pid + '.tmp.jpg';
+    const isVid = /\.(mp4|webm|mov|mkv|avi)$/i.test(full);
+    const args = ['-hide_banner', '-nostats', '-y'];
+    if (isVid) args.push('-ss', '0.35');
+    args.push('-i', full, '-frames:v', '1', '-vf', 'scale=' + w + ':-2', '-q:v', '5', tmp);
+    const proc = spawn('ffmpeg', args, { windowsHide: true });
+    const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, 20000);
+    const settle = () => {
+      clearTimeout(timer);
+      let ok = false;
+      try {
+        if (fs.existsSync(tmp) && fs.statSync(tmp).size > 256) { fs.renameSync(tmp, dest); ok = true; }
+      } catch (_) {}
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) {}
+      resolve(ok ? dest : null);
+    };
+    proc.on('error', settle);
+    proc.on('close', settle);
+  });
+}
+
+function thumbFor(full, w) {
+  let key;
+  try { key = thumbKey(full, w); } catch (_) { return Promise.resolve(null); }
+  const dest = path.join(THUMB_DIR, key);
+  if (fs.existsSync(dest)) return Promise.resolve(dest);
+  if (thumbBusy.has(key)) return thumbBusy.get(key);
+  const job = thumbChain.then(() => thumbSpawn(full, dest, w), () => thumbSpawn(full, dest, w))
+    .then((out) => { thumbBusy.delete(key); return out; });
+  thumbChain = job.then(() => undefined, () => undefined);
+  thumbBusy.set(key, job);
+  return job;
+}
+
 function posterFor(full) {
   const key = posterKey(full);
   if (!key) return Promise.resolve(null);
@@ -2186,7 +2235,27 @@ const server = http.createServer(async (req, res) => {
         res.end(data);
       }).catch(() => json(res, 500, { error: 'poster failed' }));
       return;
-    }    if (p === '/api/file') {
+    }
+    if (p === '/api/thumb') {
+      const rel = u.searchParams.get('p') || '';
+      const want = parseInt(u.searchParams.get('w') || '360', 10) || 360;
+      const w = Math.max(120, Math.min(1200, want));
+      const cands = [safeUnder(RUNTIME, rel), safeUnder(INPUTS, rel), safeUnder(OUTPUTS, rel)].filter(Boolean);
+      const full = cands.find((f) => fs.existsSync(f));
+      if (!full) return json(res, 404, { error: 'missing' });
+      if (!/\.(png|jpe?g|webp|gif|bmp|mp4|webm|mov|mkv|avi)$/i.test(full)) return serveFile(req, res, full);
+      thumbFor(full, w).then((dest) => {
+        if (!dest) { try { return serveFile(req, res, full); } catch (_) { return; } }
+        let data;
+        try { data = fs.readFileSync(dest); } catch (_) { try { return serveFile(req, res, full); } catch (_) { return; } }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': data.length,
+          'Cache-Control': 'public, max-age=604800' });
+        res.end(data);
+      }).catch(() => { try { serveFile(req, res, full); } catch (_) {} });
+      return;
+    }
+
+    if (p === '/api/file') {
       const rel = u.searchParams.get('p') || '';
       const cands = [safeUnder(RUNTIME, rel), safeUnder(INPUTS, rel), safeUnder(OUTPUTS, rel)].filter(Boolean);
       const full = cands.find((f) => fs.existsSync(f)) || cands[0];

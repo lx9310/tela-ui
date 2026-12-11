@@ -13,7 +13,7 @@ process.on('uncaughtException', (e) => bootLog('uncaught ' + (e && e.stack ? e.s
 process.on('unhandledRejection', (e) => bootLog('rejection ' + e));
 bootLog('main.js loaded');
 
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, nativeTheme } = require('electron');
 const http = require('http');
 const net = require('net');
 const { spawn } = require('child_process');
@@ -109,7 +109,8 @@ function createWindow(url) {
     height: 960,
     minWidth: 1180,
     minHeight: 720,
-    backgroundColor: '#eef1f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0c11' : '#eef1f7',
+    show: false,
     title: 'tela',
     frame: false,
     roundedCorners: true,
@@ -123,6 +124,7 @@ function createWindow(url) {
     },
   });
   Menu.setApplicationMenu(null);
+  win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.show(); });
   win.loadURL(url);
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     shell.openExternal(target);

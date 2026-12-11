@@ -3,7 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>TELA 控制台</title>
+<script>
+/* First-paint theme: runs before the stylesheet paints, so a dark-mode launch
+   never flashes white. Mirrors currentTheme() in app.js. */
+(function () {
+  try {
+    var saved = localStorage.getItem('tela.theme');
+    var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    var root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.style.colorScheme = dark ? 'dark' : 'light';
+  } catch (e) {}
+})();
+</script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -34,6 +48,7 @@
     <button class="btn ghost" id="btn-refresh" title="重新读取状态">刷新</button>
     <button class="btn ghost" id="btn-feedback" title="提交问题或建议">反馈</button>
     <button class="btn ghost" id="btn-reveal-outputs">打开输出目录</button>
+    <button class="btn mini icon rail-btn" id="btn-rail-toggle" title="展开最近产物">▤</button>
     <div class="wctl hidden" id="wctl">
       <button class="wbtn" id="btn-win-min" title="最小化" aria-label="最小化">
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6.4h7" stroke="currentColor" stroke-width="1.1" fill="none"/></svg>
@@ -48,16 +63,21 @@
   </div>
 </header>
 
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-view="render">生成</button>
-  <button class="tab" data-view="gallery">图库</button>
-  <button class="tab" data-view="models">模型</button>
-  <button class="tab" data-view="perf">监控</button>
-  <button class="tab" data-view="env">环境</button>
-  <button class="tab" data-view="update">升级</button>
-  <div class="env-chip" id="env-chip" role="status" title=""></div>
-      <button class="btn mini icon rail-btn" id="btn-rail-toggle" title="展开最近产物">▤</button>
-</nav>
+<div class="shell">
+  <aside class="sidenav">
+    <nav class="navlist" id="tabs">
+      <button class="tab active" data-view="render">生成</button>
+      <button class="tab" data-view="gallery">图库</button>
+      <button class="tab" data-view="models">模型</button>
+      <button class="tab" data-view="env">环境</button>
+      <button class="tab" data-view="update">升级</button>
+    </nav>
+    <div class="sidenav-foot">
+      <button class="tab status" id="env-chip" title=""></button>
+      <button class="tab" id="btn-settings">设置</button>
+      <button class="tab" id="btn-about">关于</button>
+    </div>
+  </aside>
 
 <main>
   <!-- ======================= 生成 ======================= -->
@@ -66,8 +86,7 @@
       <div class="panel form-panel">
         <div class="form-scroll">
         <div class="field">
-          <label>模式</label>
-          <div class="segmented centered" id="modes">
+                    <div class="segmented centered" id="modes">
             <button data-mode="t2v" class="on">文生视频</button>
             <button data-mode="i2v">图生视频</button>
             <button data-mode="ref2va">参考图</button>
@@ -292,46 +311,6 @@
     </div>
   </section>
 
-  <!-- ======================= 监控 ======================= -->
-  <section class="view" id="view-perf">
-    <div class="perf-hero">
-      <div class="ph-left">
-        <div class="ph-kicker"><i class="live-dot"></i>LIVE TELEMETRY</div>
-        <div class="ph-title" id="perf-gpu-name">GPU</div>
-        <div class="ph-sub" id="perf-sub">每秒刷新，采样来自 nvidia-smi 与系统计数器</div>
-      </div>
-      <div class="ph-metrics">
-        <div class="ph-pill"><span>温度</span><b id="ph-temp">--</b><i>°C</i></div>
-        <div class="ph-pill"><span>功耗</span><b id="ph-power">--</b><i>W</i></div>
-        <div class="ph-pill"><span>显存</span><b id="ph-vram">--</b><i>GB</i></div>
-        <div class="ph-pill"><span>编码/解码</span><b id="ph-codec">--</b><i>%</i></div>
-      </div>
-    </div>
-
-    <div class="perf-grid">
-      <div class="perf-card" data-k="gpu">
-        <div class="pc-head"><span class="pc-name">GPU · 3D</span><span class="pc-val" id="pv-gpu">0%</span></div>
-        <canvas class="pc-canvas" id="pc-gpu" height="132"></canvas>
-        <div class="pc-foot" id="pf-gpu">—</div>
-      </div>
-      <div class="perf-card" data-k="cpu">
-        <div class="pc-head"><span class="pc-name">CPU</span><span class="pc-val" id="pv-cpu">0%</span></div>
-        <canvas class="pc-canvas" id="pc-cpu" height="132"></canvas>
-        <div class="pc-foot" id="pf-cpu">—</div>
-      </div>
-      <div class="perf-card" data-k="mem">
-        <div class="pc-head"><span class="pc-name">内存</span><span class="pc-val" id="pv-mem">0%</span></div>
-        <canvas class="pc-canvas" id="pc-mem" height="132"></canvas>
-        <div class="pc-foot" id="pf-mem">—</div>
-      </div>
-      <div class="perf-card" data-k="disk">
-        <div class="pc-head"><span class="pc-name">磁盘</span><span class="pc-val" id="pv-disk">0%</span></div>
-        <canvas class="pc-canvas" id="pc-disk" height="132"></canvas>
-        <div class="pc-foot" id="pf-disk">—</div>
-      </div>
-    </div>
-  </section>
-
   <!-- ======================= 模型 ======================= -->
   <section class="view" id="view-models">
     <div class="panel hidden" id="req-card">
@@ -392,6 +371,7 @@
     </div>
   </section>
 </main>
+</div>
 
 <div class="lightbox hidden" id="lightbox">
   <div class="lb-bar">
@@ -462,6 +442,44 @@
       <a class="btn ghost" id="fb-repo" target="_blank" rel="noopener">看已有反馈</a>
       <button class="btn ghost" id="fb-send">有 GitHub 账号？</button>
       <button class="btn primary" id="fb-mail">发送给作者</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- 设置 -->
+<div class="modal hidden" id="set-modal">
+  <div class="modal-box narrow">
+    <div class="modal-head"><b>设置</b><button class="btn mini ghost" id="set-close">关闭</button></div>
+    <div class="modal-body">
+      <div class="field">
+        <label>主题</label>
+        <div class="segmented" id="set-theme">
+          <button data-mode="light">浅色</button>
+          <button data-mode="dark">深色</button>
+          <button data-mode="auto">跟随系统</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>目录</label>
+        <div class="btnrow">
+          <button class="btn mini" id="set-outputs">打开输出目录</button>
+          <button class="btn mini" id="set-data">打开数据目录</button>
+        </div>
+      </div>
+      <div class="fb-hint">数据目录放着配置、缩略图缓存与手动指定的模型目录。</div>
+    </div>
+  </div>
+</div>
+
+<!-- 关于 -->
+<div class="modal hidden" id="about-modal">
+  <div class="modal-box narrow">
+    <div class="modal-head"><b>关于</b><button class="btn mini ghost" id="about-close">关闭</button></div>
+    <div class="modal-body">
+      <div class="about-hero"><span class="logo">tela</span><span class="brand-sub">控制台</span></div>
+      <div class="kv" id="about-kv"></div>
+      <div class="fb-hint">界面是本仓库的本地控制台；推理引擎来自 sfumato-ai/tela，模型权重与许可见上游与 Hugging Face。</div>
     </div>
   </div>
 </div>

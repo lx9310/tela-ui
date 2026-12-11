@@ -195,23 +195,24 @@ function applyEnv(env) {
 
   if (!env.found) {
     chip.classList.add('bad');
-    chip.innerHTML = '<span class="dot bad"></span><span>未找到引擎</span>';
+    chip.innerHTML = '<span class="dot bad"></span><span>未安装</span>';
     chip.title = '没有找到 tela 运行目录' + (env.sourceTree ? '\n识别到源码目录，但没有编译好的 tela.exe' : '')
       + '\n点这里指定目录或自动扫描';
-    chip.onclick = () => runScan();
+    chip.onclick = () => switchView('env');
     return;
   }
 
+  chip.onclick = () => switchView('env');
   const warn = env.engineLayout === 'bare' || env.engineLayout === 'source' || !env.hasUpdateScript;
   chip.classList.add(warn ? 'warn' : 'ok');
-  chip.innerHTML = '<span class="dot ' + (warn ? 'warn' : 'ok') + '"></span><span>' + (warn ? '可用 · 有限制' : 'OK') + '</span>';
+  chip.innerHTML = '<span class="dot ' + (warn ? 'warn' : 'ok') + '"></span><span>' + (warn ? '可用' : '就绪') + '</span>';
   const lines = ['引擎 ' + env.exe.replace(/\\bin\\tela\.exe$/i, ''), '模型 ' + env.models];
   if (env.modelRoots && env.modelRoots.length > 1) lines.push('合并 ' + env.modelRoots.length + ' 个模型目录');
   if (env.engineLayout === 'bare') lines.push('解压版引擎：引擎升级需下载新版压缩包，界面仍可自动更新');
   if (env.engineLayout === 'source') lines.push('源码目录：引擎需自行编译更新，界面仍可自动更新');
   if (!env.hasUpdateScript) lines.push('缺少 deploy/update.ps1，引擎升级不可用');
   chip.title = lines.join('\n');
-  chip.onclick = () => runScan();
+  chip.onclick = () => switchView('env');
 }
 // A friend may only have downloaded the Ref2VA family; grey out what cannot run.
 function applyModes(modes) {
@@ -1295,7 +1296,7 @@ function showResult(file) {
   if (S.shownName === file.name && box.querySelector('video,audio,img')) return;
   S.shownName = file.name;
   killMedia(null);
-  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  const url = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
   const kind = file.kind || (/\.(png|jpe?g|webp)$/i.test(file.name) ? 'image' : /\.(wav|mp3)$/i.test(file.name) ? 'audio' : 'video');
   let media = '';
   if (kind === 'image') media = '<img class="zoomable" src="' + url + '" alt="">';
@@ -1583,7 +1584,7 @@ function showLightbox() {
   if (!file) return;
   LB.file = file;
   const body = $('lb-body');
-  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  const url = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
   stopMedia(result);
   stopMedia(body);
   body.innerHTML = '';
@@ -1633,17 +1634,17 @@ function bindLightbox() {
 }
 
 function thumbNode(file, big) {
-  const url = '/api/file?p=' + encodeURIComponent('outputs/' + file.name);
+  const url = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
   const d = document.createElement('div');
   d.className = 'thumb';
   if (file.kind === 'image') {
-    d.innerHTML = '<img loading="lazy" src="' + url + '" alt="">';
+    d.innerHTML = '<img loading="lazy" decoding="async" src="' + url + '" alt="">';
   } else if (file.kind === 'audio') {
     d.innerHTML = '<div style="height:96px;display:flex;align-items:center;justify-content:center;font-size:26px">♪</div>';
   } else {
     // Lazy: a cached JPEG frame, never the clip itself. The clip only loads when
     // the tile is actually opened in the lightbox.
-    const poster = '/api/poster?p=' + encodeURIComponent('outputs/' + file.name);
+    const poster = '/api/thumb?w=360&p=' + encodeURIComponent('outputs/' + file.name);
     const ph = document.createElement('img');
     ph.loading = 'lazy';
     ph.decoding = 'async';
@@ -1691,13 +1692,14 @@ const PERF_TINT = {
 };
 
 function applyPerf(p) {
-  if (!p || !$('perf-gpu-name')) return;
+  if (!p) return;
   S.perf = p;
   // live GPU badge in the top bar
   if (p.gpu && p.gpu.ok && $('badge-gpu')) {
     const nm = String(p.gpu.name || '').replace(/^NVIDIA\s+/i, '').replace(/^GeForce\s+/i, '').trim();
     $('badge-gpu').textContent = (nm || 'GPU') + ' · ' + Math.round(p.gpu.util || 0) + '%';
   }
+  if (!$('perf-gpu-name')) return;   // 监控 view removed
   const g = p.gpu || {};
   const ok = !!g.ok;
   $('perf-gpu-name').textContent = g.name || 'GPU';
@@ -1850,7 +1852,58 @@ async function runDoctor() {
   }
 }
 
+function paintSettings() {
+  const mode = themeMode();
+  for (const b of document.querySelectorAll('#set-theme button')) b.classList.toggle('on', b.dataset.mode === mode);
+}
+function paintAbout() {
+  const box = $('about-kv');
+  if (!box) return;
+  const rows = [
+    ['界面版本', (S.self && S.self.version) || '—'],
+    ['引擎版本', S.version || '—'],
+    ['显卡', (S.perf && S.perf.gpu && S.perf.gpu.name) || '—'],
+    ['更新源', ((S.self && S.self.repo) || '未配置') + ' @ ' + ((S.self && S.self.branch) || 'main')],
+  ];
+  box.innerHTML = rows.map((r) => '<b>' + r[0] + '</b><span>' + esc(r[1]) + '</span>').join('');
+}
+function syncThemeButton() {
+  const btn = $('btn-theme');
+  if (!btn) return;
+  const theme = document.documentElement.dataset.theme;
+  btn.textContent = theme === 'dark' ? '☀' : '☾';
+  btn.title = '当前 ' + (theme === 'dark' ? '深色' : '浅色') + ' · 点一下切换';
+}
+
+// Modal wiring lives here, not in bindTheme(): these nodes only exist once the
+// document has parsed, and bindTheme() runs before that.
+function bindSettings() {
+  // settings / about
+  const setModal = $('set-modal');
+  const aboutModal = $('about-modal');
+  const closeSet = () => setModal.classList.add('hidden');
+  const closeAbout = () => aboutModal.classList.add('hidden');
+  if ($('btn-settings')) $('btn-settings').onclick = () => { paintSettings(); setModal.classList.remove('hidden'); };
+  if ($('btn-about')) $('btn-about').onclick = () => { paintAbout(); aboutModal.classList.remove('hidden'); };
+  if ($('set-close')) $('set-close').onclick = closeSet;
+  if ($('about-close')) $('about-close').onclick = closeAbout;
+  setModal.addEventListener('click', (e) => { if (e.target === setModal) closeSet(); });
+  aboutModal.addEventListener('click', (e) => { if (e.target === aboutModal) closeAbout(); });
+  for (const b of document.querySelectorAll('#set-theme button')) {
+  b.onclick = () => { applyTheme(b.dataset.mode, true); paintSettings(); syncThemeButton(); };
+  }
+  if ($('set-outputs')) $('set-outputs').onclick = () => api('/api/reveal', { dir: 'outputs' }).catch(() => {});
+  if ($('set-data')) $('set-data').onclick = () => api('/api/reveal', { dir: 'data' }).catch(() => {});
+}
+
 // ------------------------------------------------------------------ events
+function switchView(view) {
+  for (const x of $(`tabs`).children) x.classList.toggle(`active`, x.dataset.view === view);
+  for (const v of document.querySelectorAll(`.view`)) v.classList.toggle(`active`, v.id === `view-` + view);
+  if (view === `env`) runDoctor();
+  if (view === `update`) selfUpdate(`check`);
+}
+
 function wire() {
   // tabs
   for (const b of $('tabs').children) {
@@ -1858,9 +1911,11 @@ function wire() {
       for (const x of $('tabs').children) x.classList.toggle('active', x === b);
       for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === 'view-' + b.dataset.view);
       if (b.dataset.view === 'env') runDoctor();
-      if (b.dataset.view === 'perf' && S.perf) applyPerf(S.perf);
+      /* perf view removed */
     };
   }
+  bindSettings();
+
   // modes
   for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.mode);
   // size / frames
@@ -2194,7 +2249,7 @@ async function runScan() {
 // Builds a prefilled GitHub issue: the user's words plus a short snapshot of
 // their environment, so reports are actionable without extra back-and-forth.
 function diagText() {
-  const gpu = (S.perf && S.perf.gpu && S.perf.gpu.name) || (S.env && S.env.found ? '' : '');
+  const gpu = (S.perf && S.perf.gpu && S.perf.gpu.name) || (S.env && S.env.gpu && S.env.gpu.name) || '—';
   const lines = [
     '- 界面版本：' + ((S.self && S.self.version) || '—'),
     '- 引擎版本：' + (S.version || '—'),
@@ -2382,21 +2437,29 @@ function runSplash() {
 }
 
 // ---------------------------------------------------------------- theme
+// The stored value is a *mode*: 'light' | 'dark' | 'auto'. Whatever we resolve is
+// written to <html data-theme>, so the CSS only ever sees light/dark.
+function themeMode() {
+  try {
+    const v = localStorage.getItem('tela.theme');
+    return v === 'light' || v === 'dark' || v === 'auto' ? v : 'auto';
+  } catch (e) { return 'auto'; }
+}
+function systemDark() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
 function currentTheme() {
-  const stored = (() => { try { return localStorage.getItem('tela.theme'); } catch (e) { return null; } })();
-  if (stored === 'dark' || stored === 'light') return stored;
-  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const m = themeMode();
+  return m === 'auto' ? (systemDark() ? 'dark' : 'light') : m;
 }
 
 function applyTheme(t, persist) {
-  const theme = t === 'dark' ? 'dark' : 'light';
+  const mode = t === 'light' || t === 'dark' || t === 'auto' ? t : 'auto';
+  const theme = mode === 'auto' ? (systemDark() ? 'dark' : 'light') : mode;
   document.documentElement.dataset.theme = theme;
-  const btn = $('btn-theme');
-  if (btn) {
-    btn.textContent = theme === 'dark' ? '☀' : '☾';
-    btn.title = theme === 'dark' ? '切到浅色' : '切到深色';
-  }
-  if (persist) { try { localStorage.setItem('tela.theme', theme); } catch (e) { /* ignore */ } }
+  document.documentElement.style.colorScheme = theme;
+  if (persist) { try { localStorage.setItem('tela.theme', mode); } catch (e) { /* ignore */ } }
+  syncThemeButton();
 }
 
 function bindTheme() {
@@ -2404,9 +2467,11 @@ function bindTheme() {
   const btn = $('btn-theme');
   if (!btn) return;
   btn.onclick = () => {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    applyTheme(next, true);
+    const m = themeMode();
+    applyTheme(m === 'light' ? 'dark' : m === 'dark' ? 'auto' : 'light', true);
+    paintSettings();
   };
+
   // follow the OS only while the user has not chosen explicitly
   if (window.matchMedia) {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
