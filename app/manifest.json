@@ -1,15 +1,15 @@
 {
-    "version":  "1.3.3",
+    "version":  "1.3.4",
     "released":  "2026-12-11",
     "notes":  [
-                  "修：桌面壳被当成引擎，顶栏把 Node 版本（v20.18.1）当成引擎版本显示",
-                  "引擎缺失时明确显示「未安装引擎」，不再显示问号",
-                  "外壳更新通道打通：检查 → 下载校验 → 就地替换 → 重启，全程不需要重下 100 MB"
+                  "修：桌面壳把自家 Tela.exe 当成引擎，导致顶栏显示 Node 版本；现在只排除外壳自身",
+                  "找不到引擎时顶栏显示「未安装引擎」，升级页显示「未找到引擎」",
+                  "说明.txt 写清三条更新通道与解压位置建议"
               ],
-    "generatedAt":  "2026-12-11 09:28:48",
+    "generatedAt":  "2026-12-11 09:30:29",
     "files":  {
                   "app.js":  "78a8d66c3a68deea60830270c207953d52b6b6386a5ec5bf2fb91f2758f2b546",
-                  "server.js":  "64837f8b1e901a7439c2ba9c6438acbd78ae8acff1d0089ddf553d0d5b93c341",
+                  "server.js":  "e2ad820b39fc07a7b2e2dfde286dee5d4e29d1f09a4e8f68110ad99be0fba9de",
                   "index.html":  "2aee3945ae6b913e0cfd076d992363d44515eebbdf34f5d51d8bfa8bf614396c",
                   "app.css":  "38ba39080eedeb04b87382c32b779bf60f87c4f320b28f6d5fc22e77ff782f7c"
               }

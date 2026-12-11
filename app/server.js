@@ -232,8 +232,8 @@ function isOurOwnExe(p) {
     if (!p) return false;
     const a = path.resolve(p).toLowerCase();
     if (a === path.resolve(process.execPath).toLowerCase()) return true;
-    const own = path.basename(process.execPath).toLowerCase();
-    if (own === 'tela.exe' && process.versions && process.versions.electron) return true;
+    // the shell binary sits next to the bundle as Tela.exe; a real engine never does
+    if (a === path.resolve(path.dirname(process.execPath), 'tela.exe').toLowerCase()) return true;
   } catch (_) {}
   return false;
 }
