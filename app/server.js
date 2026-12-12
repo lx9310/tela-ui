@@ -478,6 +478,18 @@ let INPUTS = '';
 let LOGS = '';
 let CACHE = '';
 let RUNTIME = '';
+
+// Anything that would otherwise escape as an unhandled rejection lands here.
+// The rule for this app: a UI backend that dies because one file was locked is
+// worse than a UI backend that logs the error and keeps the window alive.
+function noteError(where, e) {
+  const msg = new Date().toISOString() + ' [' + where + '] '
+    + ((e && e.stack) || String(e)) + '\n';
+  try {
+    if (LOGS) { fs.mkdirSync(LOGS, { recursive: true }); fs.appendFileSync(path.join(LOGS, 'ui-error.log'), msg); }
+  } catch (_) {}
+  try { console.error('[tela-ui] ' + where + ': ' + ((e && e.message) || e)); } catch (_) {}
+}
 let CURRENT = '';
 let VERSIONS = '';
 let TELA = '';
@@ -1014,6 +1026,7 @@ function startJob(kind, label, exe, args, meta) {
   child.stderr.on('data', feed);
   child.on('error', (e) => { onLine('tela: ' + (e && e.message || e)); });
   child.on('close', (code) => {
+   try {
     if (buf.trim()) onLine(buf);
     buf = '';
     clearInterval(ticker);
@@ -1056,18 +1069,32 @@ function startJob(kind, label, exe, args, meta) {
       const newest = job.meta.output;
       const outPath = newest ? path.join(OUTPUTS, newest.name) : '';
       if (outPath && fs.existsSync(outPath)) {
+        // The tail of a render is where Windows bites: ffmpeg rewrites the mp4,
+        // the preview starts streaming it, Defender scans it. Every one of those
+        // can turn a stat/rename into EPERM, so the whole post-step is fenced --
+        // a failure here may cost the size readout, never the process.
         normalizeAudio(outPath, (line) => broadcast({ t: 'log', which: 'log', line }))
           .catch(() => null)
           .then(() => {
-            const after = findNewestOutput(job.startedAt);
-            if (after) job.meta.output = after;
-            broadcast({ t: 'state', job: snapJob() });
-          });
+            try {
+              const after = findNewestOutput(job.startedAt);
+              if (after) job.meta.output = after;
+            } catch (e) { noteError('finish/scan', e); }
+            try { broadcast({ t: 'state', job: snapJob() }); } catch (e) { noteError('finish/broadcast', e); }
+          })
+          .catch((e) => noteError('finish/then', e));
       }
     } else {
       job.meta.stage = code === 0 ? '完成' : '失败';
     }
     broadcast({ t: 'done', job: snapJob() });
+   } catch (e) {
+    // Whatever went wrong while closing out a job, the UI must still hear about
+    // it: a half-reported job is better than a vanished window.
+    noteError('job/close', e);
+    try { job.status = job.status === 'running' ? 'failed' : job.status; job.meta.error = String(e && e.message || e); } catch (_) {}
+    try { broadcast({ t: 'done', job: snapJob() }); } catch (_) {}
+   }
   });
   broadcast({ t: 'state', job: snapJob() });
   return job;
@@ -1209,10 +1236,20 @@ async function normalizeAudio(file, log) {
     '-c:v', 'copy', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '32000', tmp]);
   if (r.code !== 0 || !fs.existsSync(tmp)) { try { fs.unlinkSync(tmp); } catch (_) {} return { error: 'ffmpeg failed' }; }
-  try {
-    fs.unlinkSync(file);
-    fs.renameSync(tmp, file);
-  } catch (_) { return { error: 'replace failed' }; }
+  // Windows: the engine or the freshly opened <video> may still hold the file
+  // for a few hundred ms. Retry instead of giving up on the first EPERM.
+  let replaced = false;
+  for (let attempt = 0; attempt < 4 && !replaced; attempt++) {
+    try {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      fs.renameSync(tmp, file);
+      replaced = true;
+    } catch (e) {
+      if (attempt === 3) { noteError('normalize/replace', e); return { error: 'replace failed' }; }
+      await new Promise((r2) => setTimeout(r2, 150));
+    }
+  }
+  if (!replaced) return { error: 'replace failed' };
   if (log) log('[audio] 已标准化到 -16 LUFS（峰值不超 -1.5 dBTP）');
   return { normalized: true, from: lufs };
 }
@@ -1232,10 +1269,16 @@ function stopJob() {
 function findNewestOutput(since) {
   const sinceMs = since - 2000;
   let best = null;
-  for (const e of fs.readdirSync(OUTPUTS, { withFileTypes: true })) {
+  let entries;
+  try { entries = fs.readdirSync(OUTPUTS, { withFileTypes: true }); } catch (_) { return null; }
+  for (const e of entries) {
     if (!e.isFile()) continue;
     const full = path.join(OUTPUTS, e.name);
-    const st = fs.statSync(full);
+    // Windows hands out EPERM/EACCES/EBUSY for a file that ffmpeg, the <video>
+    // element or Defender still holds (or one that is mid "delete pending").
+    // A single locked file must never take the whole app down.
+    let st;
+    try { st = fs.statSync(full); } catch (_) { continue; }
     if (st.mtimeMs < sinceMs) continue;
     if (!best || st.mtimeMs > best.mtimeMs) best = { name: e.name, size: st.size, mtimeMs: st.mtimeMs };
   }
@@ -2035,12 +2078,24 @@ function serveFile(req, res, file) {
         'Content-Range': 'bytes ' + start + '-' + end + '/' + st.size,
         'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
       });
-      fs.createReadStream(file, { start, end }).pipe(res);
+      streamOut(req, res, file, { start, end });
       return;
     }
   }
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
-  fs.createReadStream(file).pipe(res);
+  streamOut(req, res, file, {});
+}
+
+// A read that fails half-way (file deleted while the preview plays, or EPERM on
+// a rewrite) must end the response, not the server.
+function streamOut(req, res, file, opts) {
+  const rs = fs.createReadStream(file, opts);
+  rs.on('error', (e) => {
+    noteError('stream ' + path.basename(file), e);
+    try { res.destroy(); } catch (_) {}
+  });
+  res.on('close', () => { try { rs.destroy(); } catch (_) {} });
+  rs.pipe(res);
 }
 
 function safeUnder(base, p) {
@@ -2410,3 +2465,9 @@ listen(wantPort, 0);
 
 process.on('SIGINT', () => { stopJob(); process.exit(0); });
 process.on('SIGTERM', () => { stopJob(); process.exit(0); });
+
+// Last line of defence. Background work (job close, audio normalising, thumb
+// cache, SSE fan-out) runs outside the request try/catch, so one bad filesystem
+// state used to take the whole window down with it. Log it and stay up.
+process.on('uncaughtException', (e) => { noteError('uncaught', e); });
+process.on('unhandledRejection', (e) => { noteError('unhandledRejection', e); });
