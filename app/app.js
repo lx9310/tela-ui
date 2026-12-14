@@ -730,6 +730,9 @@ function ensureTurboLora() {
   if (!S.models) { renderLoraWarn(); return; }
   const list = enginesForMode();
   if (!list.length) { renderLoraWarn(); return; }
+  // 正在恢复草稿：草稿里的步数/采样器是用户当时的选择，此时不要拿方案去覆盖
+  // 它；只把方案标记清空，等下一次改模式/加 LoRA 再重新钉住。
+  if (RESTORE_LOCK) { S.engine = ''; renderEngines(); renderLoraWarn(); return; }
   const keep = list.find((e) => e.id === S.engine && !engineMissing(e).length) ? S.engine : '';
   applyEngine(keep);
 }
@@ -981,7 +984,9 @@ function renderRecipeSummary() {
   const sh = (($('shift') || {}).value || '').trim();
   if (sh) parts.push('shift ' + sh);
   const e = currentEngine();
-  if (e) parts.push(e.label);
+  // 没有任何方案时（例如刚从草稿恢复、步数是被手改过的）明确写「自定义」，
+  // 免得出现「8 步 · euler · 极速 4 步」这种自相矛盾的一行。
+  parts.push(e ? e.short || e.label : '自定义');
   if (!img) {
     const a = $('audio');
     if (a) parts.push(a.options[a.selectedIndex].text);
