@@ -37,7 +37,14 @@ function saveConfig() {
 // non_diegetic_music). A local OpenAI-compatible endpoint does the rewriting
 // when one is configured; otherwise we lay out the same skeleton so the user
 // still gets the structure without any model at all.
-const POLISH_SYSTEM = [
+function polishSystem(shots, longTake, secs) {
+  const shotsN = Math.max(1, Number(shots) || 3);
+  const totalS = Number(secs) > 0 ? Number(secs) : 3;
+  const eachS = (Math.round((totalS / shotsN) * 10) / 10).toFixed(1);
+  const detailRule = longTake
+    ? '4. detailed_description 只写 1 个镜头：[Shot 1] 0.0-' + totalS + 's: 描述，一镜到底，禁止切镜、禁止插入特写。'
+    : '4. detailed_description 写 ' + shotsN + ' 个镜头，时间轴连续不重叠：[Shot 1] 0.0-' + eachS + 's: 描述。每行写清景别、主体动作、镜头运动、环境与光；相邻镜头不要重复同一景别。';
+  const base = [
   '你是 MiniMax-H3（海螺 H3）视频提示词编译器的前端。把用户的一句话需求改写成官方六段式提示词。',
   '必须严格按顺序输出这六个段落标题（英文原样，带冒号，不带 markdown 井号）：',
   'subject_definitions', 'summary', 'retention_analysis', 'detailed_description', 'overall_soundscape', 'non_diegetic_music',
@@ -45,13 +52,22 @@ const POLISH_SYSTEM = [
   '1. subject_definitions 每个可追踪对象一行，写成 <Picture 1> / <Video 1> / <Subject 1> 这样的标签并说明它指代什么；没有参考素材时只写 <Subject 1>。',
   '2. summary 一句话概括整条片子。</p>',
   '3. retention_analysis 每个参考标签一行，给出保留/可改/弱参考的判定和一句理由。',
-  '4. detailed_description 按时间轴写分镜，格式 [Shot 1] 0.0-2.0s: 描述，必须写清景别、动作、镜头运动。',
+  detailRule,
   '5. overall_soundscape 写环境声与动作声，台词用 <d>[语言] 台词</d> 包裹。',
   '6. non_diegetic_music 只写配乐；没有就写 None。',
+  '7. 基调默认是安静的回忆录：生活化细节、克制的肢体语言、自然或阴天光；不要英雄式构图、不要甩镜/变速、不要光斑。',
   '直接输出六段正文，不要解释。',
-].join('\n');
+  ];
+  return base.join('\n');
+}
 
-function templatePrompt(brief, mode, refs) {
+const POLISH_SYSTEM = polishSystem(3, false, 3);
+
+function templatePrompt(brief, mode, refs, shots, longTake, secs) {
+  const n = Math.max(1, Number(shots) || 2);
+  const total = Number(secs) > 0 ? Number(secs) : n * 2;
+  const each = total / n;
+  const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
   const picture = mode === 'i2v' ? '首帧' : mode === 'r2i' ? '参考图' : '画面参考';
   const lines = [];
   lines.push('subject_definitions:');
@@ -66,8 +82,20 @@ function templatePrompt(brief, mode, refs) {
   if (refs > 0) lines.push('<Picture 1>: 弱参考 —— 只借它的光线与色调，不改变主体。');
   lines.push('');
   lines.push('detailed_description:');
-  lines.push('[Shot 1] 0.0-2.0s: 中景，交代环境与主体，镜头缓慢推进。');
-  lines.push('[Shot 2] 2.0-4.0s: 近景，主体的动作与表情细节，浅景深。');
+  if (longTake) {
+    lines.push('[Shot 1] 0.0-' + fmt(total) + 's: 一镜到底（不切），' + brief + '；单一平滑运镜（缓推 / 跟拍 / 环绕），动作连续不断。');
+  } else {
+    for (let i = 0; i < n; i++) {
+      const a = fmt(each * i);
+      const b = fmt(each * (i + 1));
+      const hint = i === 0
+        ? '中景，交代环境与光，主体进入动作，镜头缓慢推进。'
+        : i === n - 1
+          ? '近景，动作与表情落点，镜头停稳。'
+          : '换一个景别，写清一个主体动作，镜头保持运动。';
+      lines.push('[Shot ' + (i + 1) + '] ' + a + '-' + b + 's: ' + hint);
+    }
+  }
   lines.push('');
   lines.push('overall_soundscape:');
   lines.push('环境声：' + brief + '所处空间的自然环境音。');
@@ -78,7 +106,7 @@ function templatePrompt(brief, mode, refs) {
   return lines.join('\n');
 }
 
-async function polishPrompt(brief, mode, refs) {
+async function polishPrompt(brief, mode, refs, shots, longTake, secs) {
   const llm = CONFIG.llm || {};
   const baseUrl = (llm.baseUrl || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
   const model = llm.model || 'qwen2.5:7b';
@@ -86,8 +114,8 @@ async function polishPrompt(brief, mode, refs) {
     model,
     temperature: 0.7,
     messages: [
-      { role: 'system', content: POLISH_SYSTEM },
-      { role: 'user', content: '模式：' + mode + '；参考素材数量：' + refs + '。需求：' + brief },
+      { role: 'system', content: polishSystem(shots, longTake, secs) },
+      { role: 'user', content: '模式：' + mode + '；参考素材数量：' + refs + '；时长：' + (secs || 3) + ' 秒；镜头数：' + (longTake ? '1（长镜头）' : (shots || 3)) + '。需求：' + brief },
     ],
   };
   const headers = { 'Content-Type': 'application/json' };
@@ -510,36 +538,74 @@ function mergeModelRoots(roots) {
   const target = path.join(DATA_DIR, 'modelroot');
   const slots = ['diffusion_models', 'text_encoders', 'vae', 'loras', 'refmods'];
   try { fs.mkdirSync(target, { recursive: true }); } catch (_) { return target; }
-  // Rank candidates by how many tela-loadable checkpoints they hold: a folder of
-  // ComfyUI exports is useless here even if it has more files.
+  // Weights live in the ComfyUI folder itself - never a `tela\` subfolder. Rank a
+  // candidate by how many MiniMax files it holds, then by tela-loadable ones.
   const score = (dir) => {
     let names = [];
-    try { names = fs.readdirSync(dir).filter((n) => /\.safetensors$/i.test(n)); } catch (_) { return { tela: -1, all: -1 }; }
+    try { names = fs.readdirSync(dir).filter((n) => /\.(safetensors|gguf|ckpt|pt)$/i.test(n)); } catch (_) { return { minimax: -1, tela: -1, all: -1 }; }
     let tela = 0;
-    for (const n of names) if (checkpointFormat(path.join(dir, n)) === 'tela') tela++;
-    return { tela, all: names.length };
+    let minimax = 0;
+    for (const n of names) {
+      if (/minimax/i.test(n)) minimax++;
+      if (checkpointFormat(path.join(dir, n)) === 'tela') tela++;
+    }
+    return { minimax, tela, all: names.length };
   };
   for (const slot of slots) {
     let best = '';
     let bestScore = null;
     for (const r of roots) {
-      // `diffusion_models\tela` is the folder tela's own weights are published
-      // into. When it exists it *is* the answer: everything else in that tree is
-      // a ComfyUI export (pruned/quantised variants with different block names)
-      // that the engine cannot load.
-      const curated = slot === 'diffusion_models' ? path.join(r, slot, 'tela') : '';
-      if (curated && score(curated).all > 0) { best = curated; break; }
-      const sc = score(path.join(r, slot));
+      const dir = path.join(r, slot);
+      const sc = score(dir);
       if (sc.all <= 0) continue;
-      if (!bestScore) { bestScore = sc; best = path.join(r, slot); }
+      const better = !bestScore
+        || sc.minimax > bestScore.minimax
+        || (sc.minimax === bestScore.minimax && sc.tela > bestScore.tela)
+        || (sc.minimax === bestScore.minimax && sc.tela === bestScore.tela && sc.all > bestScore.all);
+      if (better) { bestScore = sc; best = dir; }
     }
     if (!best) continue;
     const dest = path.join(target, slot);
-    if (fs.existsSync(dest)) continue;
-    try { fs.symlinkSync(best, dest, 'junction'); } catch (_) {}
+    // A junction whose target disappeared (weights deleted, or a legacy
+    // `...\diffusion_models\tela` folder) would silently hide every model.
+    let keep = false;
+    try {
+      const cur = path.resolve(path.dirname(dest), fs.readlinkSync(dest));
+      if (fs.existsSync(cur)) {
+        const cs = score(cur);
+        keep = cs.all > 0 && cs.minimax >= bestScore.minimax && cs.tela >= bestScore.tela;
+      }
+    } catch (_) {
+      keep = false;
+    }
+    if (!keep && fs.existsSync(dest)) {
+      try { fs.rmdirSync(dest); } catch (_) { try { fs.unlinkSync(dest); } catch (__) {} }
+    }
+    if (!fs.existsSync(dest)) { try { fs.symlinkSync(best, dest, 'junction'); } catch (_) {} }
   }
   return target;
 }
+// Pick the ComfyUI/tela root that really holds MiniMax-H3 weights instead of
+// gluing several roots together with junctions under %LOCALAPPDATA%. tela takes
+// one models folder; every extra root we used to link in only contributed
+// unrelated checkpoints, so the link farm bought nothing but confusion (and a
+// C: entry that made it look like the weights had been copied).
+function pickModelRoot(roots) {
+  const h3In = (r) => {
+    try {
+      return fs.readdirSync(path.join(r, 'diffusion_models'))
+        .filter((n) => /\.(safetensors|gguf|ckpt|pt)$/i.test(n) && /minimax|h3/i.test(n)).length;
+    } catch (_) { return 0; }
+  };
+  const slots = (r) => ['text_encoders', 'vae', 'loras'].filter((s) => {
+    try { return fs.readdirSync(path.join(r, s)).some((n) => /\.(safetensors|pt|bin)$/i.test(n)); } catch (_) { return false; }
+  }).length;
+  const ranked = roots.filter((d) => looksLikeModelRoot(d))
+    .map((d) => ({ d, h3: h3In(d), slots: slots(d) }))
+    .sort((a, b) => (b.h3 - a.h3) || (b.slots - a.slots) || (b.d.length - a.d.length));
+  return ranked.length ? ranked[0].d : '';
+}
+
 function resolveEnv() {
   const roots = probeRoots();
   const root = CONFIG.telaRoot && isFile(findTelaExe(CONFIG.telaRoot)) ? CONFIG.telaRoot : (roots[0] && roots[0].root) || '';
@@ -573,7 +639,7 @@ function resolveEnv() {
   const candidates = probeModelDirs(root);
   const picked = (Array.isArray(CONFIG.models) ? CONFIG.models : []).filter((d) => isDir(d));
   const explicit = picked.length > 1
-    ? (() => { try { return mergeModelRoots(picked); } catch (_) { return picked[0]; } })()
+    ? (pickModelRoot(picked) || picked[0])
     : (picked[0] || CONFIG.models || process.env.TELA_MODELS || '');
   let models = explicit || (root && path.join(root, 'runtime', 'models')) || '';
   if (explicit && !looksLikeModelRoot(explicit)) {
@@ -582,19 +648,9 @@ function resolveEnv() {
     try { models = bindFlatModels(explicit, false).root; } catch (_) { models = explicit; }
   } else if (!models || !looksLikeModelRoot(models)) {
     const rootsWithModels = candidates.filter((c) => looksLikeModelRoot(c));
-    if (rootsWithModels.length > 1) {
-      // Shared tree + Installs tree: link both into a single view.
-      try {
-        const merged = mergeModelRoots(rootsWithModels);
-        const ok = ['diffusion_models', 'text_encoders', 'vae'].some((slot) => {
-          try { return fs.readdirSync(path.join(merged, slot)).length > 0; } catch (_) { return false; }
-        });
-        models = ok ? merged : rootsWithModels[0];
-      } catch (_) { models = rootsWithModels[0]; }
-    } else if (rootsWithModels.length === 1) {
-      models = rootsWithModels[0];
-    }
-    else if (candidates.length) {
+    if (rootsWithModels.length) {
+      models = pickModelRoot(rootsWithModels) || rootsWithModels[0];
+    } else if (candidates.length) {
       const flat = candidates.find((c) => !looksLikeModelRoot(c));
       if (flat) {
         try { models = bindFlatModels(flat, false).root; } catch (_) { models = flat; }
@@ -2308,10 +2364,10 @@ const server = http.createServer(async (req, res) => {
       const brief = (body.brief || '').trim();
       if (!brief) return json(res, 400, { error: '先写一句你想拍的东西' });
       try {
-        const r = await polishPrompt(brief, body.mode || 't2v', body.refs || 0);
+        const r = await polishPrompt(brief, body.mode || 't2v', body.refs || 0, body.shots || 3, !!body.longTake, body.secs || 0);
         return json(res, 200, r);
       } catch (e) {
-        return json(res, 200, { ok: true, via: 'template', warning: e.message, text: templatePrompt(brief, body.mode || 't2v', body.refs || 0) });
+        return json(res, 200, { ok: true, via: 'template', warning: e.message, text: templatePrompt(brief, body.mode || 't2v', body.refs || 0, body.shots || 3, !!body.longTake, body.secs || 0) });
       }
     }
     if (p === '/api/feedback' && req.method === 'POST') {

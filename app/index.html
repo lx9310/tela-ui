@@ -70,7 +70,6 @@
       <button class="tab" data-view="gallery">图库</button>
       <button class="tab" data-view="models">模型</button>
       <button class="tab" data-view="env">环境</button>
-      <button class="tab" data-view="update">升级</button>
     </nav>
     <div class="sidenav-foot">
       <button class="tab status" id="env-chip" title=""></button>
@@ -96,15 +95,21 @@
             <div class="hint hidden" id="mode-note"></div>
           </div>
 
-          <div class="hidden">
-            <select id="checkpoint"></select>
-            <select id="quantDit">
-              <option value="">自动</option>
-              <option value="w4a8">w4a8 (INT4 推荐)</option>
-              <option value="int8">int8</option>
-              <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
-              <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
-            </select>
+          <div class="sec sec-model">
+            <div class="lblrow">
+              <label>权重 <span class="hint">DiT 底模 · 决定能跑哪种模式</span></label>
+              <span class="hint" id="ckpt-fit"></span>
+            </div>
+            <div class="inline">
+              <select id="checkpoint"></select>
+              <select id="quantDit" class="narrow" title="DiT 量化">
+                <option value="">量化 自动</option>
+                <option value="w4a8">w4a8 (INT4 推荐)</option>
+                <option value="int8">int8</option>
+                <option value="w4a4">w4a4 (含 LoRA 折叠)</option>
+                <option value="nvfp4a8">nvfp4a8 (Blackwell)</option>
+              </select>
+            </div>
           </div>
 
           <div class="sec sec-prompt">
@@ -163,36 +168,13 @@
                   <input id="cfg" type="number" value="1" min="0.1" max="10" step="0.1">
                   <div class="hint" id="cfgHint"></div>
                 </div>
-                <div class="field" id="row-audio">
-                  <label>音频</label>
-                  <select id="audio">
-                    <option value="generate">对白 / 音效</option>
-                    <option value="forced">沿用原音轨</option>
-                    <option value="none">静音</option>
-                  </select>
-                  <div class="hint" id="audioHint"></div>
-                </div>
-              </div>
-              <div class="grid2">
-                <div class="field">
-                  <label>采样器</label>
-                  <select id="sampler">
-                    <option value="euler">euler</option>
-                    <option value="lcm">lcm</option>
-                    <option value="piflow">piflow</option>
-                    <option value="res_multistep">res_multistep</option>
-                    <option value="er_sde">er_sde</option>
-                    <option value="euler_ancestral">euler_ancestral</option>
-                    <option value="dpmpp_2m">dpmpp_2m</option>
-                    <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
-                    <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
-                  </select>
-                  <div class="hint" id="samplerHint"></div>
-                </div>
-                <div class="field">
-                  <label>Shift</label>
-                  <input id="shift" type="text" placeholder="12/3">
-                </div>
+                <!-- 音频不再让用户选：有参考音轨就沿用，否则按提示词生成 -->
+                <select id="audio" class="hidden" aria-hidden="true">
+                  <option value="generate">对白 / 音效</option>
+                  <option value="forced">沿用原音轨</option>
+                  <option value="none">静音</option>
+                </select>
+                <div class="hint hidden" id="audioHint"></div>
               </div>
               <label class="chk"><input type="checkbox" id="audioNorm" checked> 音频标准化到 -16 LUFS（引擎原样输出常有爆音，建议开）</label>
             </div>
@@ -218,6 +200,27 @@
             <div class="field collapsible" id="neg-wrap">
               <label>负向提示词 <span class="hint">仅 cfg &gt; 1 生效</span></label>
               <input id="negative" type="text" placeholder="blurry, low quality, watermark">
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label>采样器 <span class="hint">方案会锁定，手动改=自定义</span></label>
+                <select id="sampler">
+                  <option value="euler">euler</option>
+                  <option value="lcm">lcm</option>
+                  <option value="piflow">piflow</option>
+                  <option value="res_multistep">res_multistep</option>
+                  <option value="er_sde">er_sde</option>
+                  <option value="euler_ancestral">euler_ancestral</option>
+                  <option value="dpmpp_2m">dpmpp_2m</option>
+                  <option value="dpmpp_2m_sde">dpmpp_2m_sde</option>
+                  <option value="dpmpp_3m_sde">dpmpp_3m_sde</option>
+                </select>
+                <div class="hint" id="samplerHint"></div>
+              </div>
+              <div class="field">
+                <label>Shift</label>
+                <input id="shift" type="text" placeholder="12/3">
+              </div>
             </div>
             <div class="grid4">
               <div class="field"><label>显存预算</label>
@@ -323,49 +326,46 @@
     <div class="model-grid" id="model-grid"></div>
   </section>
 
-  <!-- ======================= 环境 ======================= -->
+  <!-- ======================= 环境 / 升级（合并） ======================= -->
   <section class="view" id="view-env">
     <div class="env-grid">
       <div class="panel">
         <div class="recent-head"><span>已安装版本</span><button class="btn mini ghost" id="btn-reveal-runtime">打开 runtime</button></div>
         <div id="versions"></div>
+
+        <div class="recent-head sec-split"><span>升级</span></div>
+        <div class="updrow">
+          <div>
+            <div class="k">引擎版本</div>
+            <div class="v" id="upd-current">v—</div>
+          </div>
+          <div class="updbtns">
+            <button class="btn" id="btn-check-update">检查更新</button>
+            <button class="btn primary" id="btn-do-update">立即升级</button>
+          </div>
+        </div>
+        <p class="hint">升级只切换 <code>runtime\current</code> 指向，不会触碰模型、输出与缓存；健康检查失败会自动回滚。</p>
+
+        <div class="updrow">
+          <div>
+            <div class="k">界面版本</div>
+            <div class="v" id="self-version">界面 v—</div>
+          </div>
+          <div class="updbtns">
+            <button class="btn" id="btn-self-check">检查界面更新</button>
+            <button class="btn" id="btn-self-update">更新界面</button>
+          </div>
+        </div>
+        <p class="hint" id="self-note">—</p>
+        <p class="hint mono" id="self-source"></p>
       </div>
+
       <div class="panel">
         <div class="recent-head"><span>tela doctor</span><button class="btn mini ghost" id="btn-run-doctor">重新检测</button></div>
         <pre class="log tall" id="doctor"></pre>
+        <div class="recent-head sec-split"><span>升级日志</span><button class="btn mini ghost" id="btn-clear-upd-log">清空</button></div>
+        <pre class="log" id="upd-log"></pre>
       </div>
-    </div>
-  </section>
-
-  <!-- ======================= 升级 ======================= -->
-  <section class="view" id="view-update">
-    <div class="panel">
-      <div class="updrow">
-        <div>
-          <div class="k">引擎版本</div>
-          <div class="v" id="upd-current">v—</div>
-        </div>
-        <div class="updbtns">
-          <button class="btn" id="btn-check-update">检查更新</button>
-          <button class="btn primary" id="btn-do-update">立即升级</button>
-        </div>
-      </div>
-      <p class="hint">升级只切换 <code>runtime\current</code> 指向，不会触碰模型、输出与缓存；健康检查失败会自动回滚。</p>
-
-      <div class="updrow" style="margin-top:14px">
-        <div>
-          <div class="k">界面版本</div>
-          <div class="v" id="self-version">界面 v—</div>
-        </div>
-        <div class="updbtns">
-          <button class="btn" id="btn-self-check">检查界面更新</button>
-          <button class="btn" id="btn-self-update">更新界面</button>
-        </div>
-      </div>
-      <p class="hint" id="self-note">—</p>
-          <p class="hint mono" id="self-source"></p>
-
-      <pre class="log tall" id="upd-log"></pre>
     </div>
   </section>
 </main>
@@ -500,6 +500,11 @@
       <label class="lbl">一句话描述你想拍的东西</label>
       <textarea id="pp-brief" rows="3" placeholder="例：一个女孩在雨后的东京街头走着，霓虹倒映在积水里"></textarea>
       <div class="pp-refs" id="pp-refs"></div>
+      <label class="pp-opt" id="pp-longtake-row">
+        <input type="checkbox" id="pp-longtake">
+        <span>长镜头（一镜到底，只给 1 个 shot）</span>
+        <em id="pp-shots-note"></em>
+      </label>
       <div class="pp-actions">
         <button class="btn primary" id="pp-copy-ai">复制给 AI 的指令</button>
         <a class="btn" id="pp-goto-web" href="https://chat.deepseek.com/" target="_blank" rel="noopener">去网页版 →</a>

@@ -292,13 +292,18 @@ function fillModels(m) {
     for (const it of list) {
       const o = document.createElement('option');
       o.value = it.name;
-      o.textContent = it.name.replace(/\.safetensors$/i, '') + '  ·  ' + fmtBytes(it.size);
+      const mt = ckptMeta(it.name);
+      o.textContent = it.name.replace(/\.safetensors$/i, '')
+        + '  ·  ' + mt.quant + '  ·  ' + fmtBytes(it.size)
+        + (mt.vendor === 'third' ? '  ·  第三方' : '');
       og.appendChild(o);
     }
     sel.appendChild(og);
   }
   if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
   else pickDefaultCheckpoint();
+  sel.title = sel.value;
+  renderCkptFit();
 
   // lora select (H3-relevant first)
   const lp = $('loraPick');
@@ -339,7 +344,7 @@ function renderModelWarning(m) {
       + '引擎会回退到 NVFP4/INT8，首次编码会慢 6 倍以上。</div>';
   } else {
     html += '<div class="okbox">✓ 核心权重就位：INT4 文本编码器 + ' + m.diffusion_models.length + ' 个 DiT + '
-      + m.vae.length + ' 个 VAE。模型目录与 ComfyUI 共用（junction），不额外占空间。</div>';
+      + m.vae.length + ' 个 VAE。模型目录直连 ComfyUI（只读引用，不复制）。</div>';
   }
   if (missing.length) html += '<div class="warnbox">⚠ 目录为空：' + missing.join(', ') + '</div>';
   box.innerHTML = html;
@@ -370,7 +375,43 @@ function renderModelGrid(m) {
     for (const it of m.presets) html += '<div class="mrow"><span class="nm">' + esc(it) + '</span></div>';
     html += '</div>';
   }
+  html += compatTable(m);
   grid.innerHTML = html;
+  wireCompat();
+}
+
+// 「权重 × 加速方案」矩阵：把所有能跑的组合一次列全（含第三方权重）
+function compatTable(m) {
+  const ck = (m && m.diffusion_models) || [];
+  if (!ck.length) return '';
+  const heads = FIT.map((f) => '<th title="' + esc(f.why) + '">' + esc(f.label) + '</th>').join('');
+  let rows = '';
+  for (const it of ck) {
+    const mt = ckptMeta(it.name);
+    const cells = ckptPresets(it.name).map((f) => {
+      const t = f.status === 'ok' ? '<b class="fit-ok">✓</b>'
+        : f.status === 'maybe' ? '<b class="fit-maybe">~</b>' : '<b class="fit-no">·</b>';
+      return '<td>' + (f.status === 'no' ? t : '<button class="fit-cell" data-ck="' + esc(it.name) + '" data-eng="' + f.id + '">' + t + '</button>') + '</td>';
+    }).join('');
+    const badge = mt.vendor === 'third' ? '<span class="pill third">第三方</span>' : '<span class="pill">官方</span>';
+    rows += '<tr><td class="mono" title="' + esc(it.rel || it.name) + '">' + esc(it.name.replace(/\.safetensors$/i, ''))
+      + ' <span class="hint">' + mt.quant + ' · ' + fmtBytes(it.size) + '</span> ' + badge + '</td>' + cells + '</tr>';
+  }
+  return '<div class="panel compat"><h3>权重 × 加速方案 <span class="hint">✓ 已实测 · ~ 结构兼容未实测 · · 不适用</span></h3>'
+    + '<table class="ctab"><thead><tr><th>权重</th>' + heads + '</tr></thead><tbody>' + rows + '</tbody></table>'
+    + '<div class="hint">点任意 ✓/~ 格子即切到该组合。tela 没有强制白名单：引擎按文件内 metadata 识别架构与量化，同构的第三方权重同样能加载。</div></div>';
+}
+
+function wireCompat() {
+  for (const b of document.querySelectorAll('.fit-cell')) {
+    b.onclick = () => {
+      const sel = $('checkpoint');
+      if (sel) { sel.value = b.dataset.ck; renderCkptFit(); }
+      applyEngine(b.dataset.eng);
+      switchView('render');
+      toast('已切到 ' + b.dataset.eng + ' + ' + b.dataset.ck.replace(/\.safetensors$/i, ''));
+    };
+  }
 }
 
 function renderVersions(list) {
@@ -520,6 +561,14 @@ const ENGINES = [
     quant: 'w4a8', sampler: 'euler', steps: 20, shift: '12/3', knots: '',
     dwd: '', lora: null,
   },
+  {
+    id: 'orig-20', label: '原版 20 步', short: '原版', tag: '无 LoRA',
+    note: '不挂任何蒸馏 LoRA，跑满 20 步原步数；最慢、细节最足，沿用当前选中的权重',
+    modes: ['t2v', 'i2v', 'ref2va', 'refv2v'],
+    keepCkpt: true,
+    quant: 'w4a8', sampler: 'euler', steps: 20, shift: '12/3', knots: '',
+    dwd: '', lora: null,
+  },
 ];
 
 function engineCkpt(e) { return e.ckptBy ? e.ckptBy(S.mode) : e.ckpt; }
@@ -527,9 +576,57 @@ function engineLora(e) { return e.loraBy ? e.loraBy(S.mode) : e.lora; }
 function modelsHas(slot, name) {
   return !!(((S.models || {})[slot]) || []).find((x) => x.name === name);
 }
+
+// 权重画像：家族 / 量化 / 来源。tela 没有"白名单"，引擎按文件内 metadata 分类
+// （doctor 里的 [h3] [INT4] [image+video+audio] 就是分类结果），所以同构的第三方
+// 权重也能加载；这里只是把已知结论整理成可读的表格。
+function ckptMeta(name) {
+  const n = String(name || '').toLowerCase();
+  const family = /image/.test(n) ? 'image' : /ref2/.test(n) ? 'ref2va' : /fl2/.test(n) ? 'fl2va' : 'other';
+  const quant = /nvfp4/.test(n) ? 'NVFP4'
+    : /int8/.test(n) ? 'INT8'
+    : /int4/.test(n) ? 'INT4'
+    : /fp8/.test(n) ? 'FP8'
+    : /bf16|fp16/.test(n) ? 'BF16' : '—';
+  const third = /singularity|pruned_v|community|merge|mix/i.test(n);
+  const vendor = third || !/^(minimax[-_]h3)/i.test(n) ? 'third' : 'tela';
+  return { family, quant, vendor };
+}
+
+// 已知结论：'ok' 已实测 / 'maybe' 结构兼容但没实测 / 'no' 不适用
+const FIT = [
+  { id: 'pih3-4', label: '极速 4 步', test: (m) => (m.family === 'fl2va' ? (m.quant === 'INT8' ? 'ok' : 'no') : 'no'), why: '只要 FL2VA + INT8 底座（pi-H3 不支持参考）' },
+  { id: 'lx2v-8', label: '标准 8 步', test: (m) => (m.family === 'image' ? 'no' : (m.quant === 'INT4' ? 'ok' : 'maybe')), why: 'FL2VA/Ref2VA 都能用，INT4 是官方配方' },
+  { id: 'pika-6', label: '快速 6 步', test: (m) => (m.family === 'ref2va' ? (m.quant === 'INT4' ? 'ok' : 'maybe') : 'no'), why: '只有 Ref2VA 架构有 Pika LoRA' },
+  { id: 'still-20', label: '静帧 20 步', test: (m) => (m.family === 'image' ? (m.quant === 'INT4' ? 'ok' : 'maybe') : 'no'), why: '静帧要 Image 底模' },
+];
+
+function ckptPresets(name) {
+  const m = ckptMeta(name);
+  return FIT.map((f) => ({ id: f.id, label: f.label, status: f.test(m), why: f.why }));
+}
+
+function renderCkptFit() {
+  const box = $('ckpt-fit');
+  if (!box) return;
+  const name = ($('checkpoint') || {}).value || '';
+  if (!name) { box.textContent = ''; return; }
+  const fits = ckptPresets(name).filter((f) => f.status !== 'no');
+  const m = ckptMeta(name);
+  if (!fits.length) { box.innerHTML = '<span class="bad">不适合当前 4 个方案</span>'; return; }
+  box.innerHTML = '可跑：' + fits.map((f) => {
+    const cls = f.status === 'ok' ? 'fit-ok' : 'fit-maybe';
+    const mark = f.status === 'ok' ? '✓' : '~';
+    return '<button class="fit-chip ' + cls + '" data-eng="' + f.id + '" title="' + esc(f.why) + '">'
+      + mark + ' ' + esc(f.label) + '</button>';
+  }).join(' ');
+  for (const b of box.querySelectorAll('.fit-chip')) {
+    b.onclick = () => { applyEngine(b.dataset.eng); toast('已切到「' + b.textContent.trim() + '」'); };
+  }
+}
 function engineMissing(e) {
   const miss = [];
-  if (!modelsHas('diffusion_models', engineCkpt(e))) miss.push(engineCkpt(e));
+  if (!e.keepCkpt && !modelsHas('diffusion_models', engineCkpt(e))) miss.push(engineCkpt(e));
   const l = engineLora(e);
   if (l && !modelsHas('loras', l)) miss.push(l);
   if (e.dwd && !modelsHas('loras', e.dwd)) miss.push(e.dwd);
@@ -587,7 +684,8 @@ function applyEngine(id) {
   if (!e) return;
   const ck = engineCkpt(e);
   const ckSel = $('checkpoint');
-  if (ckSel && modelsHas('diffusion_models', ck)) ckSel.value = ck;
+  // keepCkpt 的方案（原版 20 步）不动用户手选的底模
+  if (ckSel && !e.keepCkpt && modelsHas('diffusion_models', ck)) ckSel.value = ck;
   if ($('quantDit')) $('quantDit').value = e.quant;
   if (!RESTORE_LOCK) {
     if ($('sampler')) $('sampler').value = e.sampler;
@@ -616,7 +714,12 @@ function applyEngine(id) {
 
 
 function turboSteps(name) {
-  return /4step/i.test(String(name || '')) ? 4 : 8;
+  // 从文件名里读步数：..._6step_... / ...-8step-... / 20步
+  const n = String(name || '');
+  const m = n.match(/(\d{1,2})\s*step/i) || n.match(/(\d{1,2})\s*步/);
+  if (m) return Math.max(1, Math.min(60, Number(m[1])));
+  if (/distill|turbo|lightning/i.test(n)) return 8;
+  return 0;   // 0 = 这不是蒸馏 LoRA，别去改进度
 }
 
 // With presets the accelerator is pinned by the engine choice, so "ensure" just
@@ -762,13 +865,13 @@ function syncAudio() {
   const rec = audioChoice();
   const sel = $('audio');
   if (!sel) return;
-  if (!S.audioTouched && sel.value !== rec.v) sel.value = rec.v;
+  // 音频完全自动：静帧静音、有单段参考音轨就沿用、否则按提示词生成
+  S.audioTouched = false;
+  if (sel.value !== rec.v) sel.value = rec.v;
   sel.disabled = isImageMode();
   const hint = $('audioHint');
   if (hint) {
-    hint.textContent = S.audioTouched
-      ? '手动选择 · 推荐 ' + rec.v + '（' + rec.why + '）'
-      : rec.v + '（' + rec.why + '）';
+    hint.textContent = rec.v + '（' + rec.why + '）';
     hint.title = hint.textContent;
   }
 }
@@ -1290,7 +1393,21 @@ function attachZoom(stage, media, onPct) {
     apply();
   });
   const stop = () => { drag = null; stage.classList.remove('grabbing'); };
-  stage.addEventListener('pointerup', stop);
+  // 拖动结束后浏览器仍会在指针落点补发一次 click；记录一下位移，
+  // 让灯箱的"点空白关闭"能区分"点一下"和"拖完松手"。
+  let draggedAt = 0;
+  const markDrag = () => {
+    if (!drag) return;
+    const moved = Math.hypot(drag.dx || 0, drag.dy || 0);
+    if (moved > 6) draggedAt = Date.now();
+  };
+  stage.addEventListener('pointermove', (e) => {
+    if (drag) {
+      drag.dx = e.clientX - drag.x;
+      drag.dy = e.clientY - drag.y;
+    }
+  });
+  stage.addEventListener('pointerup', () => { markDrag(); stop(); });
   stage.addEventListener('pointercancel', stop);
   stage.addEventListener('dblclick', reset);
   // The rail toggle / window resize re-lays-out the stage. A transform left over
@@ -1309,6 +1426,7 @@ function attachZoom(stage, media, onPct) {
   return {
     reset,
     scale: () => scale,
+    dragged: () => Date.now() - draggedAt < 260,
     set(k) {
       scale = Math.min(8, Math.max(0.25, k));
       if (scale <= 1.001) { tx = 0; ty = 0; }
@@ -1468,6 +1586,9 @@ function syncPolishButton() {
   b.title = still
     ? '把一句话扩写成 MiniMax-H3-Image 的单段图像提示词'
     : '把一句话扩写成 MiniMax-H3 官方六段式';
+  const row = $('pp-longtake-row');
+  if (row) row.style.display = still ? 'none' : 'flex';
+  syncShotNote();
   const t = $('pp-title');
   if (t) t.textContent = still ? '图像提示词助手' : '六段式提示词助手';
   const o = $('pp-out');
@@ -1568,6 +1689,46 @@ function renderBriefRefs() {
 
 // English on purpose: the model writes better English prompts, and an English
 // instruction makes the chat answer in English instead of translating the rules.
+// Shot plan for the six-section prompt. A quiet memoir reads better with a few
+// motivated cuts than with one flat take, so multi-shot is the default; the
+// long-take switch is for the occasional held shot.
+function shotPlan() {
+  const secsBox = $('seconds');
+  const secs = S.mode === 'still' ? 0 : (parseInt(secsBox && secsBox.value, 10) || 3);
+  const longTake = !!(S.mode !== 'still' && $('pp-longtake') && $('pp-longtake').checked);
+  const n = longTake ? 1 : (secs <= 2 ? 2 : secs <= 4 ? 3 : secs <= 6 ? 4 : 5);
+  return { secs, longTake, n };
+}
+
+function shotLines(secs) {
+  const { longTake, n } = shotPlan();
+  const each = secs > 0 ? secs / n : 2;
+  const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
+  if (longTake) {
+    return ['[Shot 1] 0.0-' + fmt(secs || 4) + 's: ONE continuous take (no cuts, no inserts). One smooth camera move at most (slow push-in / follow / orbit); subject action runs unbroken; keep the environment detail and light direction in the same sentence.'];
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = fmt(each * i);
+    const b = fmt(each * (i + 1));
+    const hint = n === 1 ? 'single shot'
+      : i === 0 ? 'establish: shot size + environment + light direction, then the subject enters the action'
+        : i === n - 1 ? 'land the beat: closer shot size, expression or gesture detail, camera settles'
+          : 'develop: change shot size from the previous line, one clear subject action, camera keeps moving';
+    out.push('[Shot ' + (i + 1) + '] ' + a + '-' + b + 's: ' + hint);
+  }
+  return out;
+}
+
+function syncShotNote() {
+  const note = $('pp-shots-note');
+  if (!note) return;
+  const { secs, longTake, n } = shotPlan();
+  note.textContent = longTake
+    ? '整条片子一镜到底，不切'
+    : (n + ' 个分镜 · 每个约 ' + (secs / n).toFixed(1) + ' s');
+}
+
 function aiBrief() {
   if (S.mode === 'still') return imageBriefPrompt();
   const brief = $('pp-brief').value.trim() || '(one line describing the shot)';
@@ -1615,9 +1776,10 @@ function aiBrief() {
     'retention_analysis:',
     'Bullet the things that must stay consistent across shots: look, outfit, hair, props, layout, grade. Each line must map back to a subject id.',
     'detailed_description:',
-    '[Shot 1] 0.0-2.0s: shot size + camera move + subject action + environment detail + light direction',
-    '[Shot 2] 2.0-4.0s: ...',
-    'The timeline must cover the whole duration contiguously. Keep subjects consistent between shots and give actions cause and effect; never cut to an unrelated scene.',
+    ...shotLines(secs),
+    shotPlan().longTake
+      ? 'Exactly one shot line: this is a long take, so no cuts, no inserts, no second camera angle.'
+      : 'The timeline must cover the whole duration contiguously. Cuts are motivated and stay inside the same scene; never repeat the same shot size in two neighbouring shots; never cut to an unrelated scene.',
     'overall_soundscape:',
     'Diegetic sound and action foley only (footsteps, rain, fabric, wind). No background music.',
     'non_diegetic_music:',
@@ -1625,6 +1787,8 @@ function aiBrief() {
     '',
     'Input mode rules (mandatory):',
     ...modeRules.map((r, i) => (i + 1) + '. ' + r),
+    '',
+    'Tone: unless the idea says otherwise, read it as a quiet memoir - observational, everyday detail, restrained body language, natural or overcast light. No hero framing, no whip pan, no speed ramp, no lens flare.',
     '',
     'Writing rules:',
     '1. Any spoken or sung line must be wrapped as <d>[Language] text </d> (e.g. <d>[English] Run!</d>) and the speaker id must be named in subject_definitions.',
@@ -1677,7 +1841,8 @@ async function runPolish() {
   btn.disabled = true;
   $('pp-note').textContent = '正在编译…';
   try {
-    const payload = { brief, mode: S.mode, refs: (S.refs || []).length };
+    const plan = shotPlan();
+    const payload = { brief, mode: S.mode, refs: (S.refs || []).length, shots: plan.n, longTake: plan.longTake, secs: plan.secs };
     const r = await api('/api/polish', { method: 'POST', body: payload });
     $('pp-out').value = r.text || '';
     $('pp-note').textContent = r.via === 'llm'
@@ -1714,6 +1879,10 @@ function bindPolish() {
   $('pp-use').onclick = usePolish;
   $('pp-save').onclick = saveLlm;
   $('pp-copy-ai').onclick = copyAiBrief;
+  const lt = $('pp-longtake');
+  if (lt) lt.onchange = syncShotNote;
+  const secsBox = $('seconds');
+  if (secsBox) secsBox.addEventListener('input', syncShotNote);
   $('pp-paste-back').onclick = async () => {
     try {
       const t = await navigator.clipboard.readText();
@@ -1782,7 +1951,17 @@ function bindLightbox() {
   $('lb-next').onclick = () => stepLightbox(1);
   $('lb-reset').onclick = () => { if (LB.zoom) LB.zoom.reset(); };
   $('lb-reveal').onclick = () => { if (LB.file) api('/api/select-dir', { method: 'POST', body: JSON.stringify({ file: LB.file.name }) }); };
-  $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox') || e.target === $('lb-body')) closeLightbox(); });
+  $('lightbox').addEventListener('click', (e) => {
+    if (e.target !== $('lightbox') && e.target !== $('lb-body')) return;
+    // 放大后拖动松手也会落成一次 click，不能当成"点空白"关掉
+    if (LB.zoom && LB.zoom.dragged && LB.zoom.dragged()) return;
+    // 兜底：按下点与松手点相距较远的一律当拖动（未放大时的拖拽也覆盖）
+    if (LB.down && Math.hypot(e.clientX - LB.down.x, e.clientY - LB.down.y) > 6) return;
+    closeLightbox();
+  });
+  $('lightbox').addEventListener('pointerdown', (e) => {
+    LB.down = { x: e.clientX, y: e.clientY };
+  }, true);
   document.addEventListener('keydown', (e) => {
     if ($('lightbox').classList.contains('hidden')) return;
     if (e.key === 'Escape') closeLightbox();
@@ -2073,10 +2252,10 @@ function bindSettings() {
 
 // ------------------------------------------------------------------ events
 function switchView(view) {
+  if (view === `update`) view = `env`; // 环境与升级合并成一个标签页
   for (const x of $(`tabs`).children) x.classList.toggle(`active`, x.dataset.view === view);
   for (const v of document.querySelectorAll(`.view`)) v.classList.toggle(`active`, v.id === `view-` + view);
-  if (view === `env`) runDoctor();
-  if (view === `update`) selfUpdate(`check`);
+  if (view === `env`) { runDoctor(); selfUpdate(`check`); }
 }
 
 function wire() {
@@ -2085,7 +2264,7 @@ function wire() {
     b.onclick = () => {
       for (const x of $('tabs').children) x.classList.toggle('active', x === b);
       for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === 'view-' + b.dataset.view);
-      if (b.dataset.view === 'env') runDoctor();
+      if (b.dataset.view === 'env') { runDoctor(); selfUpdate('check'); }
       /* perf view removed */
     };
   }
@@ -2099,8 +2278,16 @@ function wire() {
   $('seconds').oninput = updateSecondsHint;
   // sampler / audio: follow the recommendation until the user takes over
   $('sampler').onchange = () => { S.samplerTouched = true; syncSampler(); updateCmdPreview(); };
-  $('audio').onchange = () => { S.audioTouched = true; syncAudio(); updateCmdPreview(); };
-  $('checkpoint').onchange = () => { ensureTurboLora(); syncSampler(); syncAudio(); updateCmdPreview(); };
+  // 音频已改成全自动（跟随提示词/参考音轨），不再有手动开关
+  if ($('checkpoint')) $('checkpoint').onchange = () => {
+    // 手选权重时不要跑 ensureTurboLora —— 它会 applyEngine() 把权重改回方案默认值
+    try { syncSampler(); syncAudio(); updateCmdPreview(); }
+    catch (e) { console.warn('ckpt change', e); }
+    finally {
+      $('checkpoint').title = $('checkpoint').value;
+      renderCkptFit();
+    }
+  };
   $('steps').oninput = () => { syncSampler(); renderLoraWarn(); updateCmdPreview(); };
   // lora
   $('btn-lora-add').onclick = () => {
@@ -2109,6 +2296,12 @@ function wire() {
     if (S.loras.some((l) => l.name === name)) { toast('已添加过了'); return; }
     const quantized = /int4|nvfp4/i.test($('checkpoint').value);
     S.loras.push({ name, strength: Number($('loraStrength').value || 1), how: quantized ? 'branch' : 'fold' });
+    // 名字里写了步数的 LoRA 直接改写步数：4step→4、6step→6、8step→8、20step→20
+    const st = turboSteps(name);
+    if (st && $('steps')) {
+      $('steps').value = String(st);
+      toast('已按 LoRA 把步数改成 ' + st + ' 步');
+    }
     renderLoraChips(); syncModeFields(); syncSampler(); syncAudio(); updateCmdPreview();
   };
   $('btn-lora-turbo').onclick = () => {
@@ -2244,9 +2437,8 @@ try {
 
 async function startUpdate(action) {
   clearLog('upd-log');
-  // switch to update tab so the log is visible
-  for (const x of $('tabs').children) x.classList.toggle('active', x.dataset.view === 'update');
-  for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === 'view-update');
+  // 环境页里就带着升级日志，切过去即可
+  switchView('env');
   try {
     const r = await api('/api/update', { method: 'POST', body: JSON.stringify({ action }) });
     applyJob(r.job);
@@ -2356,7 +2548,7 @@ function startUpdateWatch() {
   const pill = $('badge-upd');
   if (pill) {
     pill.onclick = async () => {
-      showView('update');
+      switchView('env');
       await pollUiUpdate(false);
     };
   }
